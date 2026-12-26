@@ -21,7 +21,7 @@ E2E_PAYER_LANGUAGE ?= rust
 E2E_PAYEE_LANGUAGE ?= rust
 E2E_TIMEOUT ?= 45m
 VERSION ?= $(shell sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
-IMAGE ?= ghcr.io/wl4g-blockchain/agentvault:$(VERSION)
+IMAGE ?= ghcr.io/sigbot-labs/agentvault:$(VERSION)
 PLATFORM ?= linux/amd64
 DOCKER_BUILD_ARGS ?=
 SDK_RUST_DIR := src/sdk/rust

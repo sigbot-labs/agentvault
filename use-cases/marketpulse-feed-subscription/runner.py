@@ -496,12 +496,12 @@ def cleanup(
             worker_slot="shared" if worker_slot is None else worker_slot,
         ):
             owned_deployer.cleanup()
-    if comprehensive and image_deployer is not None:
-        with progress.step("cleanup_images", deployer=deployer):
-            image_deployer.cleanup_images()
     if comprehensive:
         with progress.step("cleanup_kubernetes", scope="e2e-agentvault"):
             E2EKubernetesCleaner(timeout_seconds).cleanup()
+        if image_deployer is not None:
+            with progress.step("cleanup_images", deployer=deployer):
+                image_deployer.cleanup_images()
 
 
 def parser() -> argparse.ArgumentParser:

@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  GHCR_NAMESPACE: ghcr.io/${{ github.repository_owner }}
   MAVEN_ARGS: --settings ${{ github.workspace }}/.github/maven-settings.xml
 
 jobs:
@@ -54,7 +55,7 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          outputs: type=image,name=ghcr.io/wl4g-blockchain/agentvault,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
+          outputs: type=image,name=${{ env.GHCR_NAMESPACE }}/agentvault,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           cache-from: type=gha,scope=agentvault-runtime-arm64
           cache-to: type=gha,mode=max,scope=agentvault-runtime-arm64,ignore-error=true
 
@@ -71,7 +72,7 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          outputs: type=image,name=ghcr.io/wl4g-blockchain/agentvault-web,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
+          outputs: type=image,name=${{ env.GHCR_NAMESPACE }}/agentvault-web,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           cache-from: type=gha,scope=agentvault-web-arm64
           cache-to: type=gha,mode=max,scope=agentvault-web-arm64,ignore-error=true
 
@@ -80,9 +81,9 @@ jobs:
           RUNTIME_DIGEST: ${{ steps.runtime.outputs.digest }}
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
         run: |
-          docker run --rm --platform linux/arm64 "ghcr.io/wl4g-blockchain/agentvault@${RUNTIME_DIGEST}" --version
+          docker run --rm --platform linux/arm64 "${GHCR_NAMESPACE}/agentvault@${RUNTIME_DIGEST}" --version
           docker run --rm --platform linux/arm64 \
-            --entrypoint sh "ghcr.io/wl4g-blockchain/agentvault-web@${WEB_DIGEST}" -ec \
+            --entrypoint sh "${GHCR_NAMESPACE}/agentvault-web@${WEB_DIGEST}" -ec \
             'test "$(uname -m)" = aarch64 && test -s /usr/share/nginx/html/index.html && nginx -t'
 
   build-and-test:
@@ -173,7 +174,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
             org.opencontainers.image.version=${{ steps.dirty-tag.outputs.value }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          outputs: type=image,name=ghcr.io/wl4g-blockchain/agentvault,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
+          outputs: type=image,name=${{ env.GHCR_NAMESPACE }}/agentvault,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           cache-from: type=gha,scope=agentvault-runtime-amd64
           cache-to: type=gha,mode=max,scope=agentvault-runtime-amd64,ignore-error=true
 
@@ -192,7 +193,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
             org.opencontainers.image.version=${{ steps.dirty-tag.outputs.value }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          outputs: type=image,name=ghcr.io/wl4g-blockchain/agentvault-web,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
+          outputs: type=image,name=${{ env.GHCR_NAMESPACE }}/agentvault-web,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           cache-from: type=gha,scope=agentvault-web-amd64
           cache-to: type=gha,mode=max,scope=agentvault-web-amd64,ignore-error=true
 
@@ -335,7 +336,7 @@ jobs:
           helm lint "dist/agentvault-charts-${CHART_VERSION}.tgz"
           helm template agentvault "dist/agentvault-charts-${CHART_VERSION}.tgz" >/dev/null
           echo "${GH_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-          helm push "dist/agentvault-charts-${CHART_VERSION}.tgz" oci://ghcr.io/wl4g-blockchain
+          helm push "dist/agentvault-charts-${CHART_VERSION}.tgz" "oci://${GHCR_NAMESPACE}"
 
       - name: Upload dirty Helm chart
         if: success()
@@ -374,12 +375,12 @@ jobs:
         run: |
           docker buildx imagetools create \
             --annotation "index:org.opencontainers.image.revision=${HEAD_SHA}" \
-            --tag "ghcr.io/wl4g-blockchain/agentvault:${DIRTY_TAG}" \
-            "ghcr.io/wl4g-blockchain/agentvault@${RUNTIME_AMD64}" "ghcr.io/wl4g-blockchain/agentvault@${RUNTIME_ARM64}"
+            --tag "${GHCR_NAMESPACE}/agentvault:${DIRTY_TAG}" \
+            "${GHCR_NAMESPACE}/agentvault@${RUNTIME_AMD64}" "${GHCR_NAMESPACE}/agentvault@${RUNTIME_ARM64}"
           docker buildx imagetools create \
             --annotation "index:org.opencontainers.image.revision=${HEAD_SHA}" \
-            --tag "ghcr.io/wl4g-blockchain/agentvault-web:${DIRTY_TAG}" \
-            "ghcr.io/wl4g-blockchain/agentvault-web@${WEB_AMD64}" "ghcr.io/wl4g-blockchain/agentvault-web@${WEB_ARM64}"
+            --tag "${GHCR_NAMESPACE}/agentvault-web:${DIRTY_TAG}" \
+            "${GHCR_NAMESPACE}/agentvault-web@${WEB_AMD64}" "${GHCR_NAMESPACE}/agentvault-web@${WEB_ARM64}"
 
   comment-build:
     name: Report build result
@@ -422,9 +423,9 @@ jobs:
       summary_base64: ${{ steps.summary.outputs.base64 }}
       evidence_url: ${{ steps.evidence.outputs.artifact-url }}
     env:
-      E2E_AGENTVAULT_IMAGE: ghcr.io/wl4g-blockchain/agentvault:${{ needs.publish-dirty.outputs.dirty_tag }}
+      E2E_AGENTVAULT_IMAGE: ghcr.io/${{ github.repository_owner }}/agentvault:${{ needs.publish-dirty.outputs.dirty_tag }}
       E2E_RUNNER_PREBUILT_AGENTVAULT: "1"
-      E2E_AGENTVAULT_WEB_IMAGE: ghcr.io/wl4g-blockchain/agentvault-web:${{ needs.publish-dirty.outputs.dirty_tag }}
+      E2E_AGENTVAULT_WEB_IMAGE: ghcr.io/${{ github.repository_owner }}/agentvault-web:${{ needs.publish-dirty.outputs.dirty_tag }}
       E2E_RUNNER_PREBUILT_WEB: "1"
     steps:
       - name: Reclaim ephemeral runner disk
@@ -520,9 +521,9 @@ jobs:
       summary_base64: ${{ steps.summary.outputs.base64 }}
       evidence_url: ${{ steps.evidence.outputs.artifact-url }}
     env:
-      E2E_AGENTVAULT_IMAGE: ghcr.io/wl4g-blockchain/agentvault:${{ needs.publish-dirty.outputs.dirty_tag }}
+      E2E_AGENTVAULT_IMAGE: ghcr.io/${{ github.repository_owner }}/agentvault:${{ needs.publish-dirty.outputs.dirty_tag }}
       E2E_RUNNER_PREBUILT_AGENTVAULT: "1"
-      E2E_AGENTVAULT_WEB_IMAGE: ghcr.io/wl4g-blockchain/agentvault-web:${{ needs.publish-dirty.outputs.dirty_tag }}
+      E2E_AGENTVAULT_WEB_IMAGE: ghcr.io/${{ github.repository_owner }}/agentvault-web:${{ needs.publish-dirty.outputs.dirty_tag }}
       E2E_RUNNER_PREBUILT_WEB: "1"
       KUBECONFIG: /etc/rancher/k3s/k3s.yaml
       E2E_QUANTSTREAM_UI_IMAGE: localhost/quantstream-admin-ui-e2e:${{ needs.publish-dirty.outputs.dirty_tag }}

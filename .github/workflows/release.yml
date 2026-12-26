@@ -10,6 +10,9 @@ concurrency:
   queue: max
   cancel-in-progress: false
 
+env:
+  GHCR_NAMESPACE: ghcr.io/${{ github.repository_owner }}
+
 jobs:
   prepare:
     name: Prepare release
@@ -120,7 +123,7 @@ jobs:
           source_index="${RUNNER_TEMP}/agentvault-source.json"
           release_index="${RUNNER_TEMP}/agentvault-release.json"
           for image in agentvault agentvault-web; do
-            repository="ghcr.io/wl4g-blockchain/${image}"
+            repository="${GHCR_NAMESPACE}/${image}"
             if [[ "${PUBLISHED}" != true ]]; then
               docker buildx imagetools inspect "${repository}:${DIRTY_TAG}" --raw > "${source_index}"
               jq -e --arg revision "${HEAD_SHA}" \
@@ -160,13 +163,13 @@ jobs:
           echo "${GH_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           mkdir -p dist verify
           if [[ "${PUBLISHED}" != true ]]; then
-            helm pull oci://ghcr.io/wl4g-blockchain/agentvault-charts --version "${DIRTY_CHART_VERSION}" --untar --untardir /tmp/tested-chart
+            helm pull "oci://${GHCR_NAMESPACE}/agentvault-charts" --version "${DIRTY_CHART_VERSION}" --untar --untardir /tmp/tested-chart
             helm package /tmp/tested-chart/agentvault-charts --destination dist --version "${VERSION}" --app-version "${VERSION}"
-            helm push "dist/agentvault-charts-${VERSION}.tgz" oci://ghcr.io/wl4g-blockchain
+            helm push "dist/agentvault-charts-${VERSION}.tgz" "oci://${GHCR_NAMESPACE}"
           else
-            helm pull oci://ghcr.io/wl4g-blockchain/agentvault-charts --version "${VERSION}" --destination dist
+            helm pull "oci://${GHCR_NAMESPACE}/agentvault-charts" --version "${VERSION}" --destination dist
           fi
-          helm pull oci://ghcr.io/wl4g-blockchain/agentvault-charts --version "${VERSION}" --destination verify
+          helm pull "oci://${GHCR_NAMESPACE}/agentvault-charts" --version "${VERSION}" --destination verify
           cmp "dist/agentvault-charts-${VERSION}.tgz" "verify/agentvault-charts-${VERSION}.tgz"
           test "$(helm show chart "verify/agentvault-charts-${VERSION}.tgz" | awk '/^appVersion:/ { gsub(/"/, "", $2); print $2 }')" = "${VERSION}"
           helm lint "verify/agentvault-charts-${VERSION}.tgz"
@@ -176,7 +179,7 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          image="ghcr.io/wl4g-blockchain/agentvault:${VERSION}"
+          image="${GHCR_NAMESPACE}/agentvault:${VERSION}"
           docker pull --platform linux/amd64 "${image}"
           container=$(docker create --platform linux/amd64 "${image}")
           trap 'docker rm "${container}" >/dev/null' EXIT

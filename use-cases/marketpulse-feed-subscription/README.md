@@ -99,6 +99,8 @@ Use `--deployer docker` for Compose. `--skip-build` requires all selected platfo
 
 For manual review, run `--scenario manual --deployer kubernetes` to retain services without triggering payer payments. `manual-services` resumes existing services; `manual-payment` makes one explicit purchase; `manual-matrix` runs 25 cross-language purchases on the retained stack. Use `--payment-profile evm|solana|tempo`, `--message-protocol mcp|a2a`, and the language/transport flags to select a purchase. Finish with `runner.py cleanup --deployer kubernetes`.
 
+Run `python "$CASE/runner.py" --cleanup` to remove this case's Docker Compose projects and Kubernetes workloads together. The runner removes the workloads before pruning the case's local images. On a shared runtime such as Colima, it allows Docker up to one minute to release references left by deleted Pods.
+
 For a standalone component build, run `python "$CASE/util/images.py" -- docker buildx build --load -f "$CASE/deploy/<service>/Dockerfile" .`. The helper injects all declared image build arguments and the catalog output tag. Solana is built from a clean official Agave checkout as its build context, with matching version/revision; see its Dockerfile. New images in restricted networks should be fetched through `~/mirror-pull.sh`; build-time proxy: `HTTPS_PROXY=http://127.0.0.1:8800`. Check Rust target directories before compiling; clean those exceeding 20 GiB.
 
 For an existing Chromium installation, set `E2E_CHROMIUM_EXECUTABLE` to its executable path; the Web report records the actual browser version.

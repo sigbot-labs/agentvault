@@ -715,6 +715,8 @@ PY
 python3 "$E2E_DIR/runner.py" cleanup --deployer kubernetes
 ```
 
+使用 `python3 "$E2E_DIR/runner.py" --cleanup` 可一键清理本用例的 Docker Compose 项目和 Kubernetes 工作负载。runner 先删除两边的工作负载，再清理本用例的本地镜像。Colima 等共享运行时可能在 Pod 删除后仍保留容器引用，runner 最多等待一分钟让 Docker 释放这些引用。
+
 五种 SDK 统一采用 verify → execute → settle：业务代码接收
 `PaymentVerification`，按同一 run 持久化业务响应后返回；中间件确认结算后再释放成功响应。
 A2A 持久化受理异步任务即视为 execute，结算响应丢失后从 TaskStore 重放，避免重复入队。
