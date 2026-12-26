@@ -863,18 +863,23 @@ class E2ES00InfrastructureVerifier:
             return self.cleanup_owned()
 
         def cleanup_images(self) -> str:
+            # Kubernetes can finish deleting a Pod before cri-dockerd removes
+            # its stopped containers from the shared Docker engine.
+            deadline = time.monotonic() + min(60.0, self.context.timeout_seconds)
             images = self._owned_images()
-            if not images:
-                return ""
-            if images == ["<image inventory unavailable>"]:
-                raise RuntimeError("E2E cleanup could not inventory its owned images")
-            status, output = self._try([*self.docker, "image", "rm", *images], 180)
-            remaining = self._owned_images()
-            if remaining:
-                raise RuntimeError(
-                    f"E2E cleanup could not remove owned images {remaining}; exit={status}:\n{output[-4096:]}"
-                )
-            return output
+            removal_output = []
+            while images:
+                status, output = self._try([*self.docker, "image", "rm", *images], 180)
+                removal_output.append(output)
+                images = self._owned_images()
+                if not images:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"E2E cleanup could not remove owned images {images}; exit={status}:\n{output[-4096:]}"
+                    )
+                time.sleep(1)
+            return "".join(removal_output)
 
         def _owned_images(self) -> list[str]:
             status, output = self._try(
@@ -887,7 +892,9 @@ class E2ES00InfrastructureVerifier:
                 ]
             )
             if status != 0:
-                return ["<image inventory unavailable>"]
+                raise RuntimeError(
+                    f"E2E cleanup could not inventory its owned images:\n{output[-4096:]}"
+                )
             images: list[str] = []
             for line in output.splitlines():
                 reference = line.strip()

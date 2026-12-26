@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from runner import SCENARIOS, verifier
 from util.constant import E2EOtherDefinitions as Project
@@ -12,6 +12,62 @@ from verifier.purchase.s30_matrix import E2ES30MatrixVerifier
 
 
 class LifecycleTest(unittest.TestCase):
+    def test_cleanup_removes_kubernetes_workloads_before_shared_images(self):
+        from runner import main
+
+        steps = Mock()
+
+        def deployer(context):
+            return SimpleNamespace(
+                cleanup=lambda: steps.compose(context.worker_slot),
+                cleanup_images=steps.images,
+            )
+
+        with (
+            patch("sys.argv", ["runner.py", "--cleanup"]),
+            patch("runner.ProgressLogger"),
+            patch("runner.create_deployer", side_effect=deployer),
+            patch(
+                "runner.E2EKubernetesCleaner",
+                return_value=SimpleNamespace(cleanup=steps.kubernetes),
+            ),
+        ):
+            main()
+
+        self.assertEqual(
+            steps.mock_calls,
+            [
+                call.compose(None),
+                call.compose(0),
+                call.compose(1),
+                call.kubernetes(),
+                call.images(),
+            ],
+        )
+
+    def test_docker_cleanup_retries_images_held_by_stopping_containers(self):
+        from verifier.purchase.s20_purchase import E2ES20PurchaseVerifier
+
+        runtime = object.__new__(E2ES20PurchaseVerifier.DockerRuntime)
+        runtime.docker = ["docker"]
+        runtime.context = SimpleNamespace(timeout_seconds=120)
+        held = "localhost/marketpulse-rust-e2e:local"
+        removed = "localhost/quantstream-ingestor-rust-e2e:local"
+        runtime._owned_images = Mock(side_effect=[[held, removed], [held], []])
+        runtime._try = Mock(side_effect=[(1, "image in use\n"), (0, "removed\n")])
+
+        with patch("verifier.infra.s00_infrastructure.time.sleep") as sleep:
+            self.assertIn("removed", runtime.cleanup_images())
+
+        self.assertEqual(
+            runtime._try.call_args_list,
+            [
+                call(["docker", "image", "rm", held, removed], 180),
+                call(["docker", "image", "rm", held], 180),
+            ],
+        )
+        sleep.assert_called_once_with(1)
+
     def test_failed_scenario_keeps_a_summary_and_original_failure(self):
         from runner import main
 
