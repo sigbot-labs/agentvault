@@ -1,6 +1,6 @@
 # AgentVault
 
-[![Build & Test](https://github.com/wl4g-blockchain/agentvault/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/wl4g-blockchain/agentvault/actions/workflows/ci.yml)
+[![Build & Test](https://github.com/sigbot-labs/agentvault/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/sigbot-labs/agentvault/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/rust-1.99.1-000000?logo=rust)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
 [![x402](https://img.shields.io/badge/payments-x402%20v2-2563EB)](https://github.com/x402-foundation/x402)
@@ -69,7 +69,7 @@ idempotency under the original `run_id`.
 ### Build and run
 
 ```bash
-git clone https://github.com/wl4g-blockchain/agentvault.git
+git clone https://github.com/sigbot-labs/agentvault.git
 cd agentvault
 
 # Build the backend and all five client SDKs.
@@ -133,11 +133,11 @@ for setup, protocol profiles, recovery checks, screenshots, and cleanup.
 
 | Artifact | OCI reference | Purpose |
 |---|---|---|
-| Runtime | `ghcr.io/wl4g-blockchain/agentvault:<version>` | `serve` and `console`; combined or independent Payer/Payee roles |
-| Web UI | `ghcr.io/wl4g-blockchain/agentvault-web:<version>` | Static React operations Dashboard |
-| Helm chart | `oci://ghcr.io/wl4g-blockchain/agentvault-charts:<version>` | Gateway, backend, Dashboard, and middleware dependencies |
+| Runtime | `ghcr.io/sigbot-labs/agentvault:<version>` | `serve` and `console`; combined or independent Payer/Payee roles |
+| Web UI | `ghcr.io/sigbot-labs/agentvault-web:<version>` | Static React operations Dashboard |
+| Helm chart | `oci://ghcr.io/sigbot-labs/agentvault-charts:<version>` | Gateway, backend, Dashboard, and middleware dependencies |
 
-Linux AMD64 binary archives are available on the [Releases page](https://github.com/wl4g-blockchain/agentvault/releases).
+Linux AMD64 binary archives are available on the [Releases page](https://github.com/sigbot-labs/agentvault/releases).
 Each PR update cancels its previous CI run, builds AMD64/ARM64 dirty images and
 an OCI chart, and runs unit, integration, Docker and Kubernetes E2E tests.
 After merge, the [release workflow](.github/workflows/release.yml) promotes the
@@ -186,7 +186,7 @@ OIDC and management APIs share the business Gateway origin.
 Set `AGENTVAULT_VERSION` to a published version from the Releases page, then install:
 
 ```bash
-helm upgrade --install agentvault oci://ghcr.io/wl4g-blockchain/agentvault-charts \
+helm upgrade --install agentvault oci://ghcr.io/sigbot-labs/agentvault-charts \
   --version "${AGENTVAULT_VERSION:?Set AGENTVAULT_VERSION to a published release version}" \
   --namespace "$AGENTVAULT_NAMESPACE" \
   --values "${AGENTVAULT_VALUES_FILE:?Set AGENTVAULT_VALUES_FILE to public deployment settings}" \
@@ -267,7 +267,7 @@ AgentVault is licensed under the [Apache License 2.0](LICENSE).
 
 For questions, proposals, and support:
 
-- **Issues:** [github.com/wl4g-blockchain/agentvault/issues](https://github.com/wl4g-blockchain/agentvault/issues)
+- **Issues:** [github.com/sigbot-labs/agentvault/issues](https://github.com/sigbot-labs/agentvault/issues)
 
 ## Acknowledgments
 

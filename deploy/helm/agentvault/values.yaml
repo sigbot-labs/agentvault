@@ -13,7 +13,7 @@ agentvault:
     fullnameOverride: ""
     replicaCount: 2
     image:
-      repository: ghcr.io/wl4g-blockchain/agentvault
+      repository: ghcr.io/sigbot-labs/agentvault
       tag: ""
       pullPolicy: IfNotPresent
     serviceAccount:
@@ -120,7 +120,7 @@ agentvault:
       secretName: ""
       issuerRef: {}
     image:
-      repository: ghcr.io/wl4g-blockchain/agentvault-web
+      repository: ghcr.io/sigbot-labs/agentvault-web
       tag: ""
       pullPolicy: IfNotPresent
     service:

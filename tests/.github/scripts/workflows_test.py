@@ -50,7 +50,8 @@ class ArtifactWorkflowsTest(unittest.TestCase):
             "GITHUB_OUTPUT": str(self.output),
             "PR_NUMBER": "14",
             "HEAD_SHA": self.HEAD,
-            "GITHUB_REPOSITORY": "wl4g-blockchain/agentvault",
+            "GITHUB_REPOSITORY": "sigbot-labs/agentvault",
+            "GHCR_NAMESPACE": "ghcr.io/sigbot-labs",
             "RUNNER_TEMP": str(self.directory),
             "TEST_STATE": str(self.state),
             "TEST_CALLS": str(self.calls),
@@ -122,12 +123,34 @@ with Path(os.environ['TEST_CALLS']).open('a') as log:
             self.assertEqual(job["needs"], "publish-dirty")
             self.assertEqual(job["env"]["E2E_RUNNER_PREBUILT_AGENTVAULT"], "1")
             self.assertEqual(job["env"]["E2E_RUNNER_PREBUILT_WEB"], "1")
-            self.assertIn(
-                "needs.publish-dirty.outputs.dirty_tag",
-                job["env"]["E2E_AGENTVAULT_IMAGE"],
-            )
+            for key, image in (
+                ("E2E_AGENTVAULT_IMAGE", "agentvault"),
+                ("E2E_AGENTVAULT_WEB_IMAGE", "agentvault-web"),
+            ):
+                self.assertEqual(
+                    job["env"][key],
+                    "ghcr.io/${{ github.repository_owner }}/"
+                    f"{image}:"
+                    "${{ needs.publish-dirty.outputs.dirty_tag }}",
+                )
 
     def test_chart_push_uses_the_same_org_as_the_images(self):
+        for workflow in (self.ci, self.release):
+            self.assertEqual(
+                workflow["env"]["GHCR_NAMESPACE"],
+                "ghcr.io/${{ github.repository_owner }}",
+            )
+        for job in ("build-arm64", "build-and-test"):
+            steps = self.ci["jobs"][job]["steps"]
+            for step_id, image in (
+                ("runtime", "agentvault"),
+                ("web", "agentvault-web"),
+            ):
+                step = next(item for item in steps if item.get("id") == step_id)
+                self.assertIn(
+                    "name=${{ env.GHCR_NAMESPACE }}/" + image + ",",
+                    step["with"]["outputs"],
+                )
         self.stub("helm", "pass\n")
         result, _ = self.run_step(
             self.ci,
@@ -148,7 +171,7 @@ with Path(os.environ['TEST_CALLS']).open('a') as log:
                     "helm",
                     "push",
                     "dist/agentvault-charts-0.1.0-dirty.pr14.g1234abcd.tgz",
-                    "oci://ghcr.io/wl4g-blockchain",
+                    f"oci://{self.environment['GHCR_NAMESPACE']}",
                 ]
             ],
         )
@@ -158,7 +181,7 @@ with Path(os.environ['TEST_CALLS']).open('a') as log:
             if step.get("name") == "Promote and pull-verify the tested chart"
         )
         self.assertIn(
-            'helm push "dist/agentvault-charts-${VERSION}.tgz" oci://ghcr.io/wl4g-blockchain',
+            'helm push "dist/agentvault-charts-${VERSION}.tgz" "oci://${GHCR_NAMESPACE}"',
             promotion,
         )
 
@@ -314,7 +337,19 @@ else:
             args for args in calls if args[0] == "docker" and args[3] == "create"
         ]
         self.assertEqual(len(creates), 2)
-        self.assertTrue(all(any(":latest" in arg for arg in args) for args in creates))
+        self.assertEqual(
+            {
+                args[index + 1]
+                for args in creates
+                for index, arg in enumerate(args)
+                if arg == "--tag"
+            },
+            {
+                f"{self.environment['GHCR_NAMESPACE']}/{image}:{tag}"
+                for image in ("agentvault", "agentvault-web")
+                for tag in (environment["VERSION"], "latest")
+            },
+        )
         # A release rerun must not read dirty versions already deleted by cleanup.
         self.calls.write_text("")
         self.configuration["release"] = state["release"]
@@ -396,7 +431,7 @@ else:
             ):
                 containers = deployments[name]["spec"]["template"]["spec"]["containers"]
                 self.assertIn(
-                    f"ghcr.io/wl4g-blockchain/{image}:{app_version}",
+                    f"{self.environment['GHCR_NAMESPACE']}/{image}:{app_version}",
                     [item["image"] for item in containers],
                 )
         contents = []

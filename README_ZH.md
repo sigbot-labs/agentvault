@@ -1,6 +1,6 @@
 # AgentVault
 
-[![构建与测试](https://github.com/wl4g-blockchain/agentvault/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/wl4g-blockchain/agentvault/actions/workflows/ci.yml)
+[![构建与测试](https://github.com/sigbot-labs/agentvault/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/sigbot-labs/agentvault/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/rust-1.99.1-000000?logo=rust)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
 [![x402](https://img.shields.io/badge/payments-x402%20v2-2563EB)](https://github.com/x402-foundation/x402)
@@ -54,7 +54,7 @@ Payee SDK 遵循 **verify → execute → settle**。异步 Task 的持久化受
 ### 构建与运行
 
 ```bash
-git clone https://github.com/wl4g-blockchain/agentvault.git
+git clone https://github.com/sigbot-labs/agentvault.git
 cd agentvault
 
 # 构建后端与全部五语言 SDK。
@@ -110,11 +110,11 @@ Solana、MPP Tempo 和 A2A 使用独立场景与证据。Runner 默认保留环�
 
 | 产物 | OCI 地址 | 用途 |
 |---|---|---|
-| Runtime | `ghcr.io/wl4g-blockchain/agentvault:<version>` | `serve`、`console`；组合或独立的 Payer/Payee 角色 |
-| Web UI | `ghcr.io/wl4g-blockchain/agentvault-web:<version>` | 静态 React 运维 Dashboard |
-| Helm Chart | `oci://ghcr.io/wl4g-blockchain/agentvault-charts:<version>` | 网关、后端、Dashboard 和中间件依赖 |
+| Runtime | `ghcr.io/sigbot-labs/agentvault:<version>` | `serve`、`console`；组合或独立的 Payer/Payee 角色 |
+| Web UI | `ghcr.io/sigbot-labs/agentvault-web:<version>` | 静态 React 运维 Dashboard |
+| Helm Chart | `oci://ghcr.io/sigbot-labs/agentvault-charts:<version>` | 网关、后端、Dashboard 和中间件依赖 |
 
-Linux AMD64 二进制压缩包见 [Releases](https://github.com/wl4g-blockchain/agentvault/releases)。
+Linux AMD64 二进制压缩包见 [Releases](https://github.com/sigbot-labs/agentvault/releases)。
 PR 每次更新会取消此前 CI，构建 AMD64/ARM64 dirty 镜像和 OCI Chart，
 执行单元、集成以及 Docker、Kubernetes E2E 测试。
 合并后，[发布流水线](.github/workflows/release.yml) 直接晋升该 PR 最新通过验收的产物，
@@ -157,7 +157,7 @@ Dashboard 以模块联邦嵌入 AuthGuard 访问管理，共享语言与主题�
 先将 `AGENTVAULT_VERSION` 设置为 Releases 页面中的已发布版本，再安装：
 
 ```bash
-helm upgrade --install agentvault oci://ghcr.io/wl4g-blockchain/agentvault-charts \
+helm upgrade --install agentvault oci://ghcr.io/sigbot-labs/agentvault-charts \
   --version "${AGENTVAULT_VERSION:?Set AGENTVAULT_VERSION to a published release version}" \
   --namespace "$AGENTVAULT_NAMESPACE" \
   --values "${AGENTVAULT_VALUES_FILE:?Set AGENTVAULT_VALUES_FILE to public deployment settings}" \
@@ -224,7 +224,7 @@ AgentVault 使用 [Apache License 2.0](LICENSE)。
 
 如有问题、建议或支持需求：
 
-- **Issues：** [github.com/wl4g-blockchain/agentvault/issues](https://github.com/wl4g-blockchain/agentvault/issues)
+- **Issues：** [github.com/sigbot-labs/agentvault/issues](https://github.com/sigbot-labs/agentvault/issues)
 
 ## 致谢
 
