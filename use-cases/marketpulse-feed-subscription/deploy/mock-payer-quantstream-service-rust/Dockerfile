@@ -19,7 +19,6 @@ ENTRYPOINT ["/usr/local/bin/quantstream-ingestor-rust"]
 FROM ${E2E_QUANTSTREAM_RUST_BUILD_IMAGE} AS builder
 WORKDIR /build
 COPY src/sdk/rust /build/src/sdk/rust
-COPY src/sdk/proto /build/src/sdk/proto
 COPY use-cases/marketpulse-feed-subscription/deploy/mock-payer-quantstream-service-rust/source /build/use-cases/marketpulse-feed-subscription/deploy/mock-payer-quantstream-service-rust/source
 WORKDIR /build/use-cases/marketpulse-feed-subscription/deploy/mock-payer-quantstream-service-rust/source
 RUN --mount=type=cache,sharing=locked,target=/usr/local/cargo/registry \
