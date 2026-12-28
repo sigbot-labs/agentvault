@@ -662,6 +662,12 @@ class E2ES40DashboardVerifier:
                 )
                 page.route("**/api/v1/**", api.handle)
 
+                requests = []
+                page.on("request", lambda request: requests.append(request.url))
+                page.goto(f"{origin}/access-management/policy", wait_until="networkidle")
+                expect(page).to_have_url(origin + "/")
+                expect(page.get_by_role("link", name="Access Management")).to_have_count(0)
+                expect(page.get_by_role("button", name="Profile preferences")).to_have_count(0)
                 page.goto(f"{origin}/payer", wait_until="networkidle")
                 payer_table = page.get_by_test_id("outbound-transactions")
                 expect(payer_table).to_have_attribute("data-total", str(total))
@@ -800,6 +806,10 @@ class E2ES40DashboardVerifier:
                         api.wallet_creation
                     ).verify(page, screenshot_root)
                 )
+                authguard_requests = [
+                    url for url in requests if "/auth/" in url or "/.well-known/authn" in url
+                ]
+                assert not authguard_requests, authguard_requests
             finally:
                 browser.close()
 

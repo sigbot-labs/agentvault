@@ -46,28 +46,6 @@ impl AppConfig {
                 return Err(Error::Config("server.request limits are invalid".to_owned()));
             }
         }
-        if self.server.enabled && self.server.authguard.enabled {
-            ConfigValidation::validate_secret_ref(
-                "server.authguard.direct_context_hmac_key",
-                &self.server.authguard.direct_context_hmac_key,
-            )?;
-            let resolver = &self.server.authguard.scope_resolver;
-            if resolver.enabled && resolver.target.starts_with("https://") {
-                ConfigValidation::validate_secret_ref(
-                    "server.authguard.scope_resolver.ca_certificate",
-                    &resolver.ca_certificate,
-                )?;
-            }
-            if resolver.enabled
-                && (resolver.target.trim().is_empty()
-                    || !(resolver.target.starts_with("http://") || resolver.target.starts_with("https://"))
-                    || resolver.timeout.is_zero())
-            {
-                return Err(Error::Config(
-                    "server.authguard.scope_resolver configuration is invalid".to_owned(),
-                ));
-            }
-        }
         self.validate_management()?;
         if self.mgmt.enabled
             && self.server.enabled

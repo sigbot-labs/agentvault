@@ -5,10 +5,15 @@ import {
 import { useLocation, useNavigate, type Location } from 'react-router-dom'
 import { CircleUserRound } from 'lucide-react'
 import type { authguard_ui_props } from 'authguard/AccessManagement'
+import { loadAuthguardRemote } from './authguard-federation'
+import {
+  authguardAccessToken, clearSharedAuthguardSession, signInToAuthguard, usesSharedAuthguardSession,
+} from './authguard-session'
 
 type Locale = NonNullable<authguard_ui_props['authguard_locale']>
 type Theme = NonNullable<authguard_ui_props['authguard_theme']>
 type Workspace = {
+  enabled: boolean
   location: Location
   renderLocation: Location
   access: boolean
@@ -28,14 +33,14 @@ const WorkspaceContext = createContext<Workspace | null>(null)
 const locales: readonly Locale[] = ['en_US', 'zh_CN', 'zh_TW', 'ja_JP', 'ko_KR', 'de_DE', 'fr_FR']
 const themes: readonly Theme[] = ['light', 'dark', 'system']
 const remote = {
-  access: lazy(() => import('authguard/AccessManagement')),
-  profilePage: lazy(() => import('authguard/Profile')),
-  language: lazy(() => import('authguard/LanguageMenuItem')),
-  theme: lazy(() => import('authguard/ThemeMenuItem')),
-  menu: lazy(() => import('authguard/AccessManagementMenuItem')),
-  profile: lazy(() => import('authguard/ProfileMenuItem')),
-  credential: lazy(() => import('authguard/ApiTokenMenuItem')),
-  signOut: lazy(() => import('authguard/SignOutMenuItem')),
+  access: lazy(() => loadAuthguardRemote<typeof import('authguard/AccessManagement')>('AccessManagement')),
+  profilePage: lazy(() => loadAuthguardRemote<typeof import('authguard/Profile')>('Profile')),
+  language: lazy(() => loadAuthguardRemote<typeof import('authguard/LanguageMenuItem')>('LanguageMenuItem')),
+  theme: lazy(() => loadAuthguardRemote<typeof import('authguard/ThemeMenuItem')>('ThemeMenuItem')),
+  menu: lazy(() => loadAuthguardRemote<typeof import('authguard/AccessManagementMenuItem')>('AccessManagementMenuItem')),
+  profile: lazy(() => loadAuthguardRemote<typeof import('authguard/ProfileMenuItem')>('ProfileMenuItem')),
+  credential: lazy(() => loadAuthguardRemote<typeof import('authguard/ApiTokenMenuItem')>('ApiTokenMenuItem')),
+  signOut: lazy(() => loadAuthguardRemote<typeof import('authguard/SignOutMenuItem')>('SignOutMenuItem')),
 }
 
 export function isAccessManagement(path: string) {
@@ -46,11 +51,11 @@ export function isProfile(path: string) {
   return path === '/profile' || path.startsWith('/profile/')
 }
 
-export function AuthguardProvider({ children }: { children: ReactNode }) {
+export function AuthguardProvider({ children, enabled = false }: { children: ReactNode; enabled?: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const access = isAccessManagement(location.pathname)
-  const profile = isProfile(location.pathname)
+  const access = enabled && isAccessManagement(location.pathname)
+  const profile = enabled && isProfile(location.pathname)
   const renderLocation: Location = access || profile
     ? location.state?.backgroundLocation ?? { ...location, pathname: '/', search: '', hash: '', state: null }
     : location
@@ -76,10 +81,10 @@ export function AuthguardProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem('agentvault.theme', theme)
   }, [locale, theme])
   return <WorkspaceContext.Provider value={{
-    location, renderLocation, access, profile, locale, theme, apiToken, setLocale, setTheme, setApiToken,
+    enabled, location, renderLocation, access, profile, locale, theme, apiToken, setLocale, setTheme, setApiToken,
     effectiveTheme: theme === 'system' ? (systemDark ? 'dark' : 'light') : theme,
-    openAccess: () => { if (!access) navigate('/access-management', { state: { backgroundLocation: location } }) },
-    openProfile: () => { if (!profile) navigate('/profile', { state: { backgroundLocation: location } }) },
+    openAccess: () => { if (!access) navigate('/access-management', { state: { backgroundLocation: renderLocation } }) },
+    openProfile: () => { if (!profile) navigate('/profile', { state: { backgroundLocation: renderLocation } }) },
     returnToWorkspace: () => navigate(renderLocation.pathname + renderLocation.search + renderLocation.hash),
   }}>{children}</WorkspaceContext.Provider>
 }
@@ -96,6 +101,19 @@ class RemoteBoundary extends Component<{ children: ReactNode; fallback: ReactNod
   render() { return this.state.failed ? this.props.fallback : this.props.children }
 }
 
+export function AuthguardSignIn({ className }: { className?: string }) {
+  const { location } = useAuthguard()
+  const [failed, setFailed] = useState(false)
+  const returnTo = location.pathname + location.search + location.hash
+  return <>
+    <button type="button" className={className} onClick={() => {
+      setFailed(false)
+      void signInToAuthguard(returnTo).catch(() => setFailed(true))
+    }}>Sign in</button>
+    {failed && <p className="profile-error" role="alert">Sign-in failed</p>}
+  </>
+}
+
 export function AuthguardAccess() {
   const workspace = useAuthguard()
   const chinese = workspace.locale.startsWith('zh_')
@@ -103,10 +121,11 @@ export function AuthguardAccess() {
     <p>{chinese ? '访问管理暂时无法加载' : 'Access Management is temporarily unavailable'}</p>
     <button className="secondary" onClick={workspace.returnToWorkspace}>{chinese ? '返回工作台' : 'Back to workspace'}</button>
   </div>
+  if (usesSharedAuthguardSession() && !authguardAccessToken()) return <AuthguardSignIn />
   return <RemoteBoundary fallback={fallback}>
     <Suspense fallback={<div className="access-feedback" role="status">{chinese ? '正在加载访问管理…' : 'Loading Access Management…'}</div>}>
       <remote.access authguard_locale={workspace.locale} authguard_theme={workspace.theme}
-        authguard_api_token={workspace.apiToken} authguard_on_return={workspace.returnToWorkspace} />
+        authguard_api_token={workspace.apiToken} authguard_access_token={authguardAccessToken()} authguard_on_return={workspace.returnToWorkspace} />
     </Suspense>
   </RemoteBoundary>
 }
@@ -118,9 +137,10 @@ export function AuthguardProfilePage() {
     <p>{chinese ? '个人资料暂时无法加载' : 'Profile is temporarily unavailable'}</p>
     <button className="secondary" onClick={workspace.returnToWorkspace}>{chinese ? '返回工作台' : 'Back to workspace'}</button>
   </div>
+  if (usesSharedAuthguardSession() && !authguardAccessToken()) return <AuthguardSignIn />
   return <RemoteBoundary fallback={fallback}>
     <Suspense fallback={<div className="access-feedback" role="status">{chinese ? '正在加载个人资料…' : 'Loading Profile…'}</div>}>
-      <remote.profilePage authguard_locale={workspace.locale} authguard_theme={workspace.theme}
+      <remote.profilePage authguard_access_token={authguardAccessToken()} authguard_locale={workspace.locale} authguard_theme={workspace.theme}
         authguard_on_return={workspace.returnToWorkspace} />
     </Suspense>
   </RemoteBoundary>
@@ -136,9 +156,13 @@ export function AuthguardProfile() {
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
-    void fetch('/auth/session', { credentials: 'same-origin', signal: controller.signal })
-      .then(response => setAuthenticated(response.ok))
-      .catch(() => { if (!controller.signal.aborted) setAuthenticated(false) })
+    if (usesSharedAuthguardSession()) {
+      setAuthenticated(Boolean(authguardAccessToken()))
+    } else {
+      void fetch('/auth/session', { credentials: 'same-origin', signal: controller.signal })
+        .then(response => setAuthenticated(response.ok))
+        .catch(() => { if (!controller.signal.aborted) setAuthenticated(false) })
+    }
     const outside = (event: PointerEvent) => {
       if (container.current && !event.composedPath().includes(container.current)) setOpen(false)
     }
@@ -161,12 +185,20 @@ export function AuthguardProfile() {
     fallback={<p className="profile-error" role="status">{name} unavailable</p>}>
     <Suspense fallback={<span role="status">…</span>}>{children}</Suspense>
   </RemoteBoundary>
+  const returnTo = location.pathname + location.search + location.hash
   async function signOut() {
+    if (usesSharedAuthguardSession()) {
+      await clearSharedAuthguardSession()
+      workspace.setApiToken('')
+      setAuthenticated(false)
+      workspace.returnToWorkspace()
+      window.location.reload()
+      return
+    }
     const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' })
     if (!response.ok) throw new Error('Sign-out failed; please retry')
     workspace.setApiToken('')
-    const returnTo = location.pathname + location.search + location.hash
-    window.location.assign('/auth/login?return_to=' + encodeURIComponent(returnTo))
+    await signInToAuthguard(returnTo)
   }
   return <div className="profile" ref={container}>
     <button ref={trigger} className="profile-trigger" aria-label="Profile preferences" aria-expanded={open}
@@ -179,7 +211,7 @@ export function AuthguardProfile() {
       {isAccessManagement(location.pathname) && item('API credential', <remote.credential {...props}
         authguard_api_token={workspace.apiToken} authguard_on_api_token_change={workspace.setApiToken} />)}
       {authenticated && item('Sign out', <remote.signOut {...props} authguard_on_sign_out={signOut} />)}
-      {authenticated === false && <a className="profile-sign-in" href={'/auth/login?return_to=' + encodeURIComponent(location.pathname + location.search + location.hash)}>Sign in</a>}
+      {authenticated === false && <AuthguardSignIn className="profile-sign-in" />}
     </div>}
   </div>
 }

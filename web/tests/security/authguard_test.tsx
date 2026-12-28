@@ -5,6 +5,22 @@ import type { authguard_remote_props, authguard_ui_props } from 'authguard/Acces
 import { DashboardLayout } from '../../src/layout/DashboardLayout'
 import { AuthguardProvider, useAuthguard } from '../../src/security/authguard'
 
+vi.mock('../../src/security/authguard-federation', () => ({
+  loadAuthguardRemote: (name: string) => {
+    const remotes: Record<string, () => Promise<unknown>> = {
+      AccessManagement: () => import('authguard/AccessManagement'),
+      LanguageMenuItem: () => import('authguard/LanguageMenuItem'),
+      ThemeMenuItem: () => import('authguard/ThemeMenuItem'),
+      AccessManagementMenuItem: () => import('authguard/AccessManagementMenuItem'),
+      ProfileMenuItem: () => import('authguard/ProfileMenuItem'),
+      Profile: () => import('authguard/Profile'),
+      SignOutMenuItem: () => import('authguard/SignOutMenuItem'),
+      ApiTokenMenuItem: () => import('authguard/ApiTokenMenuItem'),
+    }
+    return remotes[name]?.()
+  },
+}))
+
 const state = vi.hoisted(() => ({ fail: false }))
 vi.mock('authguard/AccessManagement', () => ({
   default: (props: authguard_remote_props) => {
@@ -30,10 +46,18 @@ vi.mock('authguard/ApiTokenMenuItem', () => ({
   default: (props: { authguard_on_api_token_change: (token: string) => void }) => <label>Management credential<input
     onChange={event => props.authguard_on_api_token_change(event.target.value)} /></label>,
 }))
+vi.mock('authguard/ProfileMenuItem', () => ({
+  default: ({ authguard_on_profile }: { authguard_on_profile: () => void }) =>
+    <button onClick={authguard_on_profile}>Open profile</button>,
+}))
+vi.mock('authguard/Profile', () => ({
+  default: ({ authguard_on_return }: { authguard_on_return: () => void }) =>
+    <button onClick={authguard_on_return}>Return from profile</button>,
+}))
 vi.mock('authguard/SignOutMenuItem', () => ({ default: () => <button>Sign out</button> }))
 
 function mount(path = '/wallets') {
-  return render(<MemoryRouter initialEntries={[path]}><AuthguardProvider><WorkspaceRoutes /></AuthguardProvider></MemoryRouter>)
+  return render(<MemoryRouter initialEntries={[path]}><AuthguardProvider enabled><WorkspaceRoutes /></AuthguardProvider></MemoryRouter>)
 }
 
 function WorkspaceRoutes() {
@@ -64,6 +88,10 @@ describe('AuthGuard host integration', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open access' }))
     expect(await screen.findByTestId('access')).toBeTruthy()
     expect(document.querySelector('header')).toBe(header)
+    fireEvent.click(screen.getByRole('button', { name: 'Profile preferences' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open profile' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Return from profile' }))
+    expect((await screen.findByLabelText('Workspace draft') as HTMLInputElement).value).toBe('Keep this draft')
   })
 
   it('synchronizes preferences and keeps the management credential only in memory', async () => {

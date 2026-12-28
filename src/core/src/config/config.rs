@@ -56,30 +56,11 @@ pub struct ServerConfig {
     pub request: RequestConfig,
 }
 
-/// Optional `AuthGuard` edge integration for HTTP callers.
-///
-/// `AgentVault` never validates an identity-provider credential or evaluates an
-/// IAM policy. When enabled, its workload adapter verifies the short-lived
-/// signed access context emitted by `AuthGuard` and extracts only the principal
-/// identifier needed by the payment domain. Disabling the integration
-/// intentionally makes HTTP administration and payment routes unrestricted;
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// Optional `AuthGuard` authorization for HTTP callers.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthGuardIntegrationConfig {
     pub enabled: bool,
-    pub direct_context_hmac_key: SecretRefConfig,
-    pub scope_resolver: AuthGuardScopeResolverConfig,
-}
-
-/// `AuthGuard`'s internal gRPC resolver for opaque scope-token delivery.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct AuthGuardScopeResolverConfig {
-    pub enabled: bool,
-    pub target: String,
-    pub ca_certificate: SecretRefConfig,
-    #[serde(with = "humantime_serde")]
-    pub timeout: Duration,
 }
 
 /// One process identity shared by API and private management HTTPS listeners.
@@ -264,33 +245,6 @@ impl Default for ServerConfig {
             authguard: AuthGuardIntegrationConfig::default(),
             shutdown_timeout: Duration::from_secs(15),
             request: RequestConfig::default(),
-        }
-    }
-}
-
-impl Default for AuthGuardIntegrationConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            direct_context_hmac_key: SecretRefConfig {
-                file: String::new(),
-                env: "AGENTVAULT__SERVER__AUTHGUARD__DIRECT_CONTEXT_HMAC_KEY".to_owned(),
-            },
-            scope_resolver: AuthGuardScopeResolverConfig::default(),
-        }
-    }
-}
-
-impl Default for AuthGuardScopeResolverConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            target: "http://127.0.0.1:8081".to_owned(),
-            ca_certificate: SecretRefConfig {
-                file: String::new(),
-                env: "AGENTVAULT__SERVER__AUTHGUARD__SCOPE_RESOLVER__CA_CERTIFICATE".to_owned(),
-            },
-            timeout: Duration::from_secs(2),
         }
     }
 }

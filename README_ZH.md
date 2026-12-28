@@ -143,16 +143,10 @@ deploy/helm/agentvault/bootstrap/setup-secret-k8s.sh \
   --namespace "$AGENTVAULT_NAMESPACE" --secret-file "$AGENTVAULT_SECRET_FILE"
 ```
 
-AuthGuard 4.0.1 有独立 Secret 与初始化要求，通过显式的中间件 release 设置
-`authguard-middleware.enabled=true` 安装；普通 AgentVault release 保持该值为 `false`。
-在部署 values 和 Secret 源中配置实际 Gateway 域名、Application 及双方一致的 context HMAC 密钥。
-详见 [Helm 指南](deploy/helm/agentvault/README.md)。
-
-4.0.1 集成采用共享证书签发、后端与 gRPC 的 TLS 校验，以及分离的 AuthN/AuthZ env 凭据。
-先准备 Certificate 再安装工作负载；普通私有服务监听保留原有的传输启用选择。
-
-Dashboard 以模块联邦嵌入 AuthGuard 访问管理，共享语言与主题，支持返回业务工作台，
-管理凭据仅保存在内存中。Hosted Login、OIDC 与管理 API 复用业务 Gateway 的同一来源。
+Helm Chart 支持独立运行、内置 AuthGuard **6.2.0** 和共享 IAM。
+通过 `authguard.integration.enabled=true` 启用网关令牌校验和联邦访问管理界面。
+如果当前 release 同时负责部署 IAM 服务，再设置 `authguard.server.enabled=true`。
+按部署模式配置应用注册、网关路由、TLS 信任和 SDK 凭据。[Helm 指南](deploy/helm/agentvault/README.md)
 
 先将 `AGENTVAULT_VERSION` 设置为 Releases 页面中的已发布版本，再安装：
 

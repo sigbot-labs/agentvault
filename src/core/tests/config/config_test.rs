@@ -86,36 +86,10 @@ fn rejects_config_without_a_data_plane() {
 }
 
 #[test]
-fn validates_optional_authguard_context_key() {
-    let mut config = AppConfig::default();
-    config.server.enabled = true;
+fn authguard_requires_explicit_activation() {
+    let config = AppConfig::default();
+    assert!(!config.server.authguard.enabled);
     assert!(config.validate_for_serve().is_ok());
-
-    config.server.authguard.direct_context_hmac_key = SecretRefConfig::default();
-    assert!(matches!(
-        config.validate_for_serve(),
-        Err(Error::Config(message)) if message.contains("direct_context_hmac_key")
-    ));
-
-    config.server.authguard.enabled = false;
-    assert!(config.validate_for_serve().is_ok());
-}
-
-#[test]
-fn validates_authguard_scope_resolver_configuration() {
-    let mut config = AppConfig::default();
-    config.server.authguard.scope_resolver.target = "authguard:8081".to_owned();
-    assert!(matches!(
-        config.validate_for_serve(),
-        Err(Error::Config(message)) if message.contains("scope_resolver")
-    ));
-
-    config.server.authguard.scope_resolver.target = "http://127.0.0.1:8081".to_owned();
-    config.server.authguard.scope_resolver.timeout = Duration::ZERO;
-    assert!(matches!(
-        config.validate_for_serve(),
-        Err(Error::Config(message)) if message.contains("scope_resolver")
-    ));
 }
 
 #[test]

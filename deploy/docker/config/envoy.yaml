@@ -55,6 +55,12 @@ static_resources:
                         - match: { path: /auth/oidc/callback }
                           route: { cluster: authguard_web }
                           typed_per_filter_config: *public_filters
+                        - match: { path: /auth/profile }
+                          route: { cluster: authguard_web }
+                          typed_per_filter_config: *public_filters
+                        - match: { path: /auth/assets/agentvault-mark.svg }
+                          route: { cluster: agentvault_web, prefix_rewrite: /mark.svg }
+                          typed_per_filter_config: *public_filters
                         - match: { prefix: /auth/assets/ }
                           route: { cluster: authguard_web }
                           typed_per_filter_config: *public_filters
@@ -89,7 +95,7 @@ static_resources:
                           forward: true
                           remote_jwks:
                             http_uri:
-                              uri: https://authguard-authn:8082/.well-known/jwks.json
+                              uri: https://authguard-authn:8082/auth/oidc/jwks
                               cluster: authguard_authn
                               timeout: 2s
                             cache_duration: 300s

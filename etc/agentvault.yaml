@@ -15,17 +15,8 @@ server:
   host: 127.0.0.1
   port: 8080
   context_path: /api/v1
-  # AuthGuard/Envoy is the default HTTP edge. Disabling it intentionally opens
-  # HTTP administration/payment routes on the configured network boundary.
   authguard:
-    enabled: true
-    direct_context_hmac_key:
-      file: ""
-      env: AGENTVAULT__SERVER__AUTHGUARD__DIRECT_CONTEXT_HMAC_KEY
-    scope_resolver:
-      enabled: true
-      target: http://127.0.0.1:8081
-      timeout: 2s
+    enabled: false
   shutdown_timeout: 15s
   request:
     max_body_bytes: 16384

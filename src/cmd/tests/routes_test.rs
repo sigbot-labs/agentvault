@@ -1,9 +1,6 @@
 use super::*;
 use crate::model::PaymentPrice;
-use crate::util::{
-    clock::{SystemUnixClock, UnixClock},
-    principal_context::CallerPrincipal,
-};
+use crate::util::principal_context::CallerPrincipal;
 use agentvault_core::util::api_error::ApiError;
 use axum::body::Body;
 use axum::http::Request;
@@ -15,7 +12,7 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn price_routes_require_canonical_names() {
     let fixture = PriceApiFixture::new().await;
-    let owner = fixture.principal(&fixture.owner.client.auth_principal).await;
+    let owner = CallerPrincipal::for_test(&fixture.owner.client.auth_principal).unwrap();
     for (method, path, status) in [
         (
             "GET",
@@ -61,8 +58,6 @@ struct PriceApiFixture {
     _directory: tempfile::TempDir,
     _environment: PriceApiEnvironment,
     runtime: crate::payment_runtime::AssembledPaymentRuntime,
-    context: agentvault_core::util::principal_context::PrincipalContext,
-    signing_key: String,
     owner: crate::storage::schema_tests::RepositoryFixture,
     outsider: crate::storage::schema_tests::RepositoryFixture,
 }
@@ -112,10 +107,6 @@ impl PriceApiFixture {
         {
             *reference = secret.clone();
         }
-        config.server.authguard.enabled = true;
-        config.server.authguard.direct_context_hmac_key = secret;
-        let context =
-            agentvault_core::util::principal_context::PrincipalContext::from_config(&config.server.authguard).unwrap();
         let mut chain = crate::config::ChainConfig::default();
         chain.rpc.endpoint = "http://127.0.0.1:18545".to_owned();
         chain.rpc.allow_insecure_loopback = true;
@@ -135,34 +126,9 @@ impl PriceApiFixture {
             _directory: directory,
             _environment: environment,
             runtime,
-            context,
-            signing_key,
             owner,
             outsider,
         }
-    }
-
-    async fn principal(&self, principal: &str) -> CallerPrincipal {
-        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-        use hmac::{Hmac, Mac as _};
-        let now = u64::try_from(SystemUnixClock.now().unwrap()).unwrap();
-        let payload = URL_SAFE_NO_PAD.encode(
-            serde_json::to_vec(&serde_json::json!({
-                "version":4,"principal_id":principal,"issued_at_epoch_seconds":now,"expires_at_epoch_seconds":now+30
-            }))
-            .unwrap(),
-        );
-        let input = format!("agctx1.{payload}");
-        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(self.signing_key.as_bytes()).unwrap();
-        mac.update(input.as_bytes());
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert(
-            "x-authguard-context",
-            format!("{input}.{}", URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
-                .parse()
-                .unwrap(),
-        );
-        self.context.resolve_request(&headers).await.unwrap().unwrap()
     }
 
     fn spec(price: &PaymentPrice) -> serde_json::Value {
@@ -204,7 +170,7 @@ impl PriceApiFixture {
 async fn price_admin_rejects_unauthenticated_and_cross_scenario_writes() {
     use serde_json::json;
     let fixture = PriceApiFixture::new().await;
-    let outsider = fixture.principal(&fixture.outsider.client.auth_principal).await;
+    let outsider = CallerPrincipal::for_test(&fixture.outsider.client.auth_principal).unwrap();
     let price = &fixture.owner.price;
     let path = format!("/admin/prices/{}", price.id);
     let spec = PriceApiFixture::spec(price);
@@ -248,7 +214,7 @@ async fn price_admin_rejects_unauthenticated_and_cross_scenario_writes() {
 async fn price_admin_create_update_delete_uses_server_revisions() {
     use serde_json::json;
     let fixture = PriceApiFixture::new().await;
-    let owner = fixture.principal(&fixture.owner.client.auth_principal).await;
+    let owner = CallerPrincipal::for_test(&fixture.owner.client.auth_principal).unwrap();
     let mut spec = PriceApiFixture::spec(&fixture.owner.price);
     let id = format!("{}-new", fixture.owner.price.id);
     spec["id"] = json!(id);

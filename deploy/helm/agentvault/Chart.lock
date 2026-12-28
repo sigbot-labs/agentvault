@@ -8,8 +8,8 @@ dependencies:
 - name: jaeger
   repository: https://jaegertracing.github.io/helm-charts
   version: 4.20.0
-- name: authguard-charts
-  repository: oci://ghcr.io/wl4g
-  version: 4.0.1
-digest: sha256:ec8ac9aab7685c802d90a4b2980ed64e3dce06eed2b7dd9673b1b2b89f0b194a
-generated: "2026-12-12T16:10:00.000000+08:00"
+- name: authguard
+  repository: file://../authguard-server
+  version: 0.1.0
+digest: sha256:ab24c0bf80411b6887ee4e19f24fc99c8d77831837721da36c856bf060e66418
+generated: "2026-12-28T08:35:24.218380+00:00"

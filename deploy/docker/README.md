@@ -1,10 +1,9 @@
 # AgentVault Docker deployment
 
 The default topology places every AgentVault HTTP API behind AuthGuard's Envoy
-edge. AgentVault does not parse login credentials, issue sessions, or evaluate
-IAM policies; it verifies AuthGuard's short-lived signed workload context (or
-resolves its opaque scope token over AuthGuard's internal gRPC service) and
-maps the resulting principal into the payment-domain Client/Scenario hierarchy.
+edge. AgentVault uses the official SDK to verify the audience-bound Gateway
+token and signed context or resolve the opaque scope over gRPC. It maps the
+verified principal to the payment-domain Client and Scenario hierarchy.
 
 ```bash
 cp deploy/docker/.env.example deploy/docker/.env
@@ -15,7 +14,7 @@ cp deploy/docker/bootstrap/authguard-authz.env.example deploy/docker/bootstrap/a
 ${EDITOR:-vi} deploy/docker/bootstrap/authguard-authn.env
 ${EDITOR:-vi} deploy/docker/bootstrap/authguard-authz.env
 docker compose -p agentvault --env-file deploy/docker/.env \
-  -f deploy/docker/docker-compose.yaml up -d
+  -f deploy/docker/docker-compose.yaml up -d --build
 ```
 
 The public listener is `https://localhost:8080`: `/auth/*` belongs to
@@ -23,7 +22,7 @@ AuthGuard, `/api/v1/*` is forwarded to AgentVault, and `/` serves the Dashboard.
 Management port `9091` is loopback-only. Every business SDK uses the same
 standard HTTP API through this edge.
 
-AuthGuard 4.0.1 uses verified TLS on every application hop, including the scope
+AuthGuard 6.2.0 uses verified TLS on every application hop, including the scope
 gRPC service. Plain HTTP on the same public port only issues a 308 redirect.
 Trust `deploy/docker/certs/ca.crt` in the development browser or use it as the
 SDK CA bundle. The local bootstrap retains existing CA/leaf files, creates
@@ -31,17 +30,16 @@ independent server identities, and never mounts the signing CA private key.
 Keep its directory private; replace the local CA with the platform authority
 for a real deployment and roll services after renewal.
 
-AuthN and AuthZ receive separate credential payloads. Put the canonical signing
-and existing MFA keys only in `authguard-authn.env`; the AuthZ file owns the API
-key and context HMAC. Match that HMAC to the AgentVault value in `.env`.
-Existing password/TOTP/Passkey flags, middleware profiles, hostnames and port
-choices remain intact; only the transport scheme and native configuration paths
-change. Wallet, re-signing and absent external providers remain disabled.
-New public enrollment is opt-in because it requires Turnstile and SMTP TLS;
-local administrator invitations use native password/TOTP activation.
-The canonical issuer follows the same local HTTPS origin. Register the native
-OIDC UI/workload clients explicitly before relying on business sessions; this
-upgrade does not enable previously omitted protocol/provider integrations.
+AuthN owns the canonical signing and MFA keys. AuthZ owns the API key, context
+HMAC and a separate re-signing key. Set the public counterpart of the canonical
+key in the AuthZ payload and the public counterpart of the re-signing key in
+the AgentVault `.env`. Match the scope HMAC between AuthZ and AgentVault.
+The local AuthGuard cache is a TLS Redis Cluster node serving all hash slots.
+
+Register AgentVault route policies and RoleBindings through AuthZ before using
+the protected API. The local browser uses the registered `agentvault` client and
+the same-origin Hosted Login flow. The stand-alone wallet and federation
+providers require their own operator configuration.
 
 PostgreSQL, Redis and Jaeger start by default through
 `COMPOSE_PROFILES=postgres,redis,jaeger` in `.env.example`. Remove a profile to
@@ -62,7 +60,7 @@ callable without identity. This is explicit and is not the normal deployment.
 
 ```bash
 docker compose -p agentvault-open --env-file deploy/docker/.env \
-  -f deploy/docker/docker-compose.open.yaml up -d
+  -f deploy/docker/docker-compose.open.yaml up -d --build
 ```
 
 The Payee-owned provider and shared `agentvault.chains` entries in the single

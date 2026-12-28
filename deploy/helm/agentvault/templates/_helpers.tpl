@@ -28,7 +28,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{- define "agentvault.authguardEnabled" -}}
-{{- if index .Values "authguard-middleware" "integration" "enabled" }}true{{ else }}false{{ end -}}
+{{- if .Values.authguard.integration.enabled }}true{{ else }}false{{ end -}}
 {{- end -}}
 
 {{- define "agentvault.certs.secretName" -}}
@@ -41,7 +41,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "agentvault.certs.backendEnv" -}}
 {{- if .Values.agentvault.backend.certs.enabled -}}
 {{- $secret := include "agentvault.certs.secretName" (dict "root" . "component" "backend") -}}
-{{- range $field, $key := dict "AGENTVAULT__SERVER__TLS__CERTIFICATE" "tls.crt" "AGENTVAULT__SERVER__TLS__PRIVATE_KEY" "tls.key" "AGENTVAULT__SERVER__AUTHGUARD__SCOPE_RESOLVER__CA_CERTIFICATE" "ca.crt" }}
+{{- range $field, $key := dict "AGENTVAULT__SERVER__TLS__CERTIFICATE" "tls.crt" "AGENTVAULT__SERVER__TLS__PRIVATE_KEY" "tls.key" }}
 - name: {{ $field }}
   valueFrom:
     secretKeyRef: { name: {{ $secret }}, key: {{ $key }} }

@@ -1,12 +1,10 @@
-{{- if index .Values "authguard-middleware" "enabled" }}
-AuthGuard middleware is owned by this explicit release. Keep this release separate
-from normal application upgrades.
+{{- if .Values.authguard.server.enabled }}
+This release owns its bundled AuthGuard server.
 {{- end }}
 {{- if .Values.agentvault.backend.enabled }}
 AgentVault upstream identity validation: {{ include "agentvault.authguardEnabled" . }}.
 {{- if eq (include "agentvault.authguardEnabled" .) "true" }}
-The application consumes signed x-authguard-context from the separately managed
-AuthGuard boundary. Enable and configure the business HTTPRoutes to publish them
+The application verifies AuthGuard Gateway tokens and access scopes. Enable and configure the business HTTPRoutes to publish them
 through Gateway {{ .Values.agentvault.backend.route.gatewayName }}.
 {{- else }}
 AuthGuard is disabled. AgentVault performs no HTTP identity check. Explicitly

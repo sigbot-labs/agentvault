@@ -12,7 +12,7 @@ server:
   performance: { worker_threads: 2, max_in_flight_requests: 4096 }
   deployment: { replica_count: 1 }
 
-logging: { mode: JSON, level: info,tower_http=info }
+logging: { mode: JSON, level: "info,tower_http=info" }
 mgmt:
   enabled: true
   host: 0.0.0.0
@@ -22,18 +22,18 @@ mgmt:
   metrics: { enabled: true, path: /metrics }
   otel: { enabled: false, endpoint: "", protocol: grpc, timeout: 5s, sample_rate: 1.0 }
 
-applications:
+backend-apps:
     agentvault:
       hosts: [localhost, agentvault.local]
       display_name: AgentVault
-      logo: /mark.svg
+      logo: /auth/assets/agentvault-mark.svg
       return_uris: [https://localhost:8080/**, https://agentvault.local/**]
 authn:
   canonical:
     challenge_ttl: 5m
     account_linking: { support_providers: [] }
     token: { issuer: "https://localhost:8080", audience: authguard, ttl: 5m, private_key_base64: "${AG_AUTHN_CANONICAL_TOKEN_PRIVATE_KEY_BASE64}" }
-  resign: { enabled: false, max_ttl: 60s, private_key_base64: "" }
+  resign: { enabled: true, max_ttl: 60s, private_key_base64: "${AG_AUTHN_RESIGN_PRIVATE_KEY_BASE64}" }
   standalone:
     password:
       enabled: false
@@ -41,28 +41,30 @@ authn:
       # New Internet-dependent public enrollment is opt-in; local invitations remain available.
       registration: { public: { enabled: false }, invitation: { enabled: true } }
       totp: { enabled: false, credential_encryption_key_base64: "${AG_AUTHN_PASSWORD_TOTP_KEY_BASE64}", digits: 6, step_seconds: 30, skew: 1 }
+    oidc_server:
+      enabled: true
+      clients:
+        agentvault:
+          grant_types: [authorization_code]
+          token_endpoint_auth_method: none
+          redirect_uris: [https://localhost:8080/auth/oidc/callback]
+          scopes: [openid, profile, api]
+          browser_session: true
     webauthn: { enabled: false, rp_id: "", rp_origin: "", rp_name: AgentVault }
     wallet: { enabled: false, domain: "", uri: "", statement: Sign in to AgentVault, rpc_timeout: 5s, chains: { eip155: {}, solana: [], bip122: {} } }
-  federation:
-    oauth2: { providers: {} }
 
 authz:
-  identity:
-    token_header: authorization
-    principal_id_claim: principal_id
-    principal_kind_claim: principal_kind
-    groups_claim: authguard_group_ids
+  policy: { enabled: true, public_key_base64: "${AG_AUTHZ_CANONICAL_TOKEN_PUBLIC_KEY_BASE64}" }
   scope_delivery:
     direct_urn_limit: 32
     max_direct_header_bytes: 8192
     direct_context_hmac_key: "${AG_AUTHZ_SCOPE_HMAC_KEY}"
     context_ttl: 30s
     scope_token_ttl: 30s
-  principal_discovery: { scim: { enabled: false, issuer: "" } }
+  principal_discovery: { scim: { enabled: false } }
 
 storage:
   provider: Postgres
-  bootstrap_policy: null
   sqlite: { url: sqlite:///tmp/authguard.db, max_connections: 1, connect_timeout: 5s }
   postgres:
     url: postgresql://authguard-postgres:5432/authguard?sslmode=disable
@@ -78,7 +80,7 @@ cache:
   provider: Redis
   memory: { initial_capacity: 32, max_capacity: 65535, ttl: 1h, eviction_policy: LRU }
   redis:
-    nodes: [redis://authguard-redis:6379]
+    nodes: [rediss://authguard-redis:6379]
     username: default
     password: "${AG_CACHE_REDIS_PASSWORD}"
     key_prefix: authguard
@@ -88,5 +90,3 @@ cache:
     max_retry_wait: 65s
     min_retry_wait: 1280ms
     read_from_replica: false
-
-tls: { enabled: true, trust_ca_cert_base64: "${AG_RUNTIME_TRUST_CA_CERT_BASE64}" }

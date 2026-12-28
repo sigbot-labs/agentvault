@@ -69,7 +69,9 @@ class E2ECertificates:
             ) != (self.CONTROLLER_RELEASE, self.namespace):
                 return
         archive = next(
-            (Project.AGENTVAULT_CHART / "charts").glob("authguard-charts-*.tgz")
+            (Project.AGENTVAULT_CHART.parent / "authguard-server" / "charts").glob(
+                "authguard-charts-*.tgz"
+            )
         )
         root = Project.E2E_ROOT / "reports" / ".runtime" / "authguard-pki"
         root.mkdir(parents=True, exist_ok=True)

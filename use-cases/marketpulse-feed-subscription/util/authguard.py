@@ -35,9 +35,9 @@ class E2EAuthguardDeployment:
 
     VALUES = Project.AGENTVAULT_CONFIG / "authguard-values.yaml"
 
-    ENTITLEMENT_APPROVER = "019c3a51-0000-7000-8000-000000000001"
+    VERSION = "6.2.0"
 
-    ENTITLEMENT_CATALOG = Project.AGENTVAULT_CONFIG / "entitlement-dev.yaml"
+    POLICY = Project.AGENTVAULT_CONFIG / "authguard-policy.yaml"
 
     def __init__(
         self, context, runtime, chart: Path, namespace: str, base_values: Path
@@ -102,6 +102,14 @@ class E2EAuthguardDeployment:
             serialization.NoEncryption(),
         )
 
+    @staticmethod
+    def _public_key(key) -> str:
+        return base64.b64encode(
+            key.public_key().public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+        ).decode()
+
     def _database(self) -> None:
         sql = (
             "SELECT 'CREATE ROLE authguard LOGIN' WHERE NOT EXISTS "
@@ -128,9 +136,8 @@ class E2EAuthguardDeployment:
 
     def _values_file(self) -> Path:
         # JSON is valid YAML and preserves JWK keys through Helm's YAML 1.1 parser.
-        self.values["authguard-middleware"]["authguard"][
-            "authguard-config"
-        ] = json.dumps(self.config, indent=2)
+        child = self.values["authguard"]["server"].setdefault("authguard", {})
+        child["authguard-config"] = json.dumps(self.config, indent=2)
         path = self.reports / "middleware-values.yaml"
         path.write_text(yaml.safe_dump(self.values, sort_keys=False))
         return path
@@ -162,7 +169,7 @@ class E2EAuthguardDeployment:
         sql = (
             "BEGIN;\n"
             f"INSERT INTO iam_principal(id,kind,display_name) VALUES ('{principal}','WORKLOAD','AgentVault local workload');\n"
-            f"INSERT INTO iam_principal_identity(id,principal_id,provider,issuer,subject) VALUES "
+            f"INSERT INTO iam_authn_principal_link(id,principal_id,provider,issuer,subject) VALUES "
             f"('{identity}','{principal}','workload','{self.origin}','agentvault-worker');\n"
             "COMMIT;\n"
         )
@@ -183,88 +190,13 @@ class E2EAuthguardDeployment:
         self._input(command, sql)
         return principal
 
-    def _entitlement_approver(self) -> str:
-        """Materialize the fixed canonical USER that bootstraps entitlement approval."""
-        principal = self.ENTITLEMENT_APPROVER
-        identity = str(uuid7())
-        sql = (
-            "BEGIN;\n"
-            f"INSERT INTO iam_principal(id,kind,display_name) VALUES ('{principal}','USER','AgentVault entitlement approver');\n"
-            f"INSERT INTO iam_principal_identity(id,principal_id,provider,issuer,subject) VALUES "
-            f"('{identity}','{principal}','standalone','authguard:standalone','agentvault-approver@example.test');\n"
-            "COMMIT;\n"
-        )
-        command = self.runtime._privileged_command(
-            "kubectl",
-            "-n",
-            "e2e-agentvault-infra-system",
-            "exec",
-            "-i",
-            "postgres-0",
-            "--",
-            "sh",
-            "-ec",
-            'PGPASSWORD="$POSTGRES_POSTGRES_PASSWORD" exec psql -U postgres -v ON_ERROR_STOP=1 -d "$1"',
-            "sh",
-            self.database,
-        )
-        self._input(command, sql)
-        return principal
-
-    def enable_entitlement(self, approver: str) -> None:
-        """Enable AuthZ resource entitlement and mount the AgentVault L1 catalog."""
-        self.config.setdefault("authz", {}).setdefault("entitlement", {}).update(
-            {
-                "enabled": True,
-                "bootstrap_approvers": [approver],
-                "schema_file": "/etc/authz/schema/entitlement.v1.schema.json",
-                "definitions_file": "/etc/authz/entitlement.yaml",
-            }
-        )
-        self.runtime._kubectl(
-            "patch",
-            "configmap",
-            f"{self.RELEASE}-config",
-            "-n",
-            self.NAMESPACE,
-            "--type=merge",
-            "-p",
-            json.dumps(
-                {"data": {"authguard.yaml": yaml.safe_dump(self.config, sort_keys=False)}}
-            ),
-        )
-        catalog = self.ENTITLEMENT_CATALOG.read_text()
-        self.runtime._kubectl(
-            "patch",
-            "configmap",
-            f"{self.RELEASE}-entitlement",
-            "-n",
-            self.NAMESPACE,
-            "--type=merge",
-            "-p",
-            json.dumps({"data": {"entitlement.yaml": catalog}}),
-        )
-        self.runtime._kubectl(
-            "rollout",
-            "restart",
-            f"deployment/{self.RELEASE}",
-            "-n",
-            self.NAMESPACE,
-        )
-        self.runtime._kubectl(
-            "rollout",
-            "status",
-            f"deployment/{self.RELEASE}",
-            "-n",
-            self.NAMESPACE,
-            "--timeout=300s",
-        )
-
     def middleware(self) -> None:
         self._database()
         self.pki = E2ECertificates(self.runtime, self.NAMESPACE)
         self.ca = self.pki.install(self.private, self.app_namespace)
         signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        resign = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.resign_public_key = self._public_key(resign)
         redis_password = secrets.token_urlsafe(24)
         common = {
             "AG_E2E_STORAGE_PASSWORD": self.database_password,
@@ -283,6 +215,10 @@ class E2EAuthguardDeployment:
             **common,
             "AG_AUTHZ_API_KEY": self.admin_token,
             "AG_AUTHZ_SCOPE_HMAC_KEY": self.mac_key,
+            "AG_AUTHZ_CANONICAL_TOKEN_PUBLIC_KEY_BASE64": self._public_key(signer),
+            "AG_AUTHN_RESIGN_PRIVATE_KEY_BASE64": base64.b64encode(
+                self._key_bytes(resign)
+            ).decode(),
         }
         for name, payload in (
             ("authguard-secrets", authn),
@@ -316,7 +252,7 @@ class E2EAuthguardDeployment:
                 "frontend": {"enabled": False},
             },
             **{name: {"enabled": False} for name in ("postgres", "redis", "jaeger")},
-            "authguard-middleware": {"enabled": True},
+            "authguard": {"server": {"enabled": True}},
         }
         rendered = self.runtime._helm(
             "template",
@@ -327,7 +263,7 @@ class E2EAuthguardDeployment:
             "--values",
             str(self.VALUES),
             "--set",
-            "authguard-middleware.enabled=true",
+            "authguard.server.enabled=true",
         )
         config = next(
             yaml.safe_load(item["data"]["authguard.yaml"])
@@ -345,6 +281,9 @@ class E2EAuthguardDeployment:
         config["cache"]["redis"]["password"] = "${AG_E2E_REDIS_PASSWORD}"
         config["cache"]["redis"]["key_prefix"] = self.database
         config["authn"]["canonical"]["token"]["issuer"] = self.origin
+        config["authn"]["canonical"]["token"]["partition"] = "e2e"
+        config["authn"]["resign"]["enabled"] = True
+        config["authz"]["policy"]["enabled"] = True
         password = config["authn"]["standalone"]["password"]
         password["enabled"] = True
         password["totp"]["enabled"] = True
@@ -365,8 +304,7 @@ class E2EAuthguardDeployment:
             },
         )
         self.config = config
-        child = self.values["authguard-middleware"]
-        child["authguard"] = {}
+        child = self.values["authguard"]["server"]
         self._images(child)
         self._install()
         self.checks.append(
@@ -543,33 +481,20 @@ class E2EAuthguardDeployment:
                 else data.decode()
             )
 
-    def _create(self, collection: str, body: dict) -> dict:
-        headers = {"Authorization": "Bearer " + self.admin_token}
-        revision = self._request(
-            "GET", "/auth/management/api/v1/policy", headers=headers
-        )["revision"]
-        result = self._request(
-            "POST",
-            "/auth/management/api/v1/" + collection,
+    def policy_request(self, method: str, path: str, body=None, *, status=200):
+        return self._request(
+            method,
+            "/auth/management/api/v1/" + path,
             body,
-            headers={**headers, "If-Match": str(revision)},
-            status=201,
+            headers={"Authorization": "Bearer " + self.admin_token},
+            status=status,
         )
-        return result["resource"]
 
     def business(self) -> None:
         config = yaml.safe_load(
             yaml.safe_load(self.base_values.read_text())["agentvault"][
                 "agentvault-config"
             ]
-        )
-        config["server"]["authguard"].update(
-            enabled=True,
-            scope_resolver={"enabled": False, "target": "", "timeout": "3s"},
-            direct_context_hmac_key={
-                "env": "AGENTVAULT_E2E_AUTHGUARD_HMAC_KEY",
-                "file": "",
-            },
         )
         config["agentvault"]["payer"]["enabled"] = True
         config["agentvault"]["payee"]["enabled"] = False
@@ -590,9 +515,14 @@ class E2EAuthguardDeployment:
         data[key] = base64.b64encode(
             urlunsplit(url._replace(path="/" + self.application_database)).encode()
         ).decode()
-        data["AGENTVAULT_E2E_AUTHGUARD_HMAC_KEY"] = base64.b64encode(
-            self.mac_key.encode()
-        ).decode()
+        data.update({
+            "AUTHGUARD__AUTHZ__SCOPE_DELIVERY__DIRECT_CONTEXT_HMAC_KEY": base64.b64encode(
+                self.mac_key.encode()
+            ).decode(),
+            "AUTHGUARD__SDK__AUTHZ__TOKEN_PUBLIC_KEY_BASE64": base64.b64encode(
+                self.resign_public_key.encode()
+            ).decode(),
+        })
         self.runtime._apply_document(
             {
                 "apiVersion": "v1",
@@ -651,7 +581,6 @@ class E2EAuthguardDeployment:
                                 }
                             },
                             "env": {
-                                "AGENTVAULT__SERVER__AUTHGUARD__ENABLED": "true",
                                 "AGENTVAULT__AGENTVAULT__PAYER__ENABLED": "true",
                                 "AGENTVAULT__AGENTVAULT__PAYEE__ENABLED": "false",
                                 "AGENTVAULT__AGENTVAULT__PAYER__X402__ENABLED": "true",

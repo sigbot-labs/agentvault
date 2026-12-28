@@ -1,5 +1,9 @@
 {{- if .Values.agentvault.backend.enabled }}
 {{- $backend := .Values.agentvault.backend -}}
+{{- $iam := .Values.authguard.integration -}}
+{{- $scope := $iam.scope -}}
+{{- $scopeEnabled := and $iam.enabled $scope.target -}}
+{{- $sdkSecret := and $iam.enabled $iam.credentialsSecretName -}}
 {{- $provider := include "agentvault.secretsProvider" . -}}
 {{- $runtimeConfig := index .Values.agentvault "agentvault-config" -}}
 apiVersion: apps/v1
@@ -31,7 +35,9 @@ spec:
       labels:
         {{- include "agentvault.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: server
+        {{- if $scopeEnabled }}
         authguard.io/scope-client: "true"
+        {{- end }}
         {{- with $backend.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -111,6 +117,13 @@ spec:
               value: {{ tpl ($value | toString) $ | quote }}
             {{- end }}
             {{- include "agentvault.certs.backendEnv" . | nindent 12 }}
+            {{- if $scopeEnabled }}
+            - { name: AUTHGUARD_GRPC_TARGET, value: {{ $scope.target | quote }} }
+            - { name: AUTHGUARD_GRPC_TLS, value: "true" }
+            {{- if $scope.caSecretName }}
+            - { name: AUTHGUARD_GRPC_TLS_CA_FILE, value: /run/agentvault/authguard/ca.crt }
+            {{- end }}
+            {{- end }}
           {{- if or (eq $provider "gcp") (eq $provider "aws") }}
             - name: AGENTVAULT__SECRETS__ENV_FILE
               value: {{ include "agentvault.csiSecretsMountPath" . }}/env
@@ -118,10 +131,17 @@ spec:
             - name: AGENTVAULT__SECRETS__ENV_FILE
               value: /vault/secrets/env
           {{- end }}
-          {{- if and (eq $provider "kubernetes") $backend.secrets.kubernetes.existingSecret }}
+          {{- $appSecret := and (eq $provider "kubernetes") $backend.secrets.kubernetes.existingSecret }}
+          {{- if or $appSecret $sdkSecret }}
           envFrom:
+            {{- if $appSecret }}
             - secretRef:
-                name: {{ $backend.secrets.kubernetes.existingSecret | quote }}
+                name: {{ $appSecret | quote }}
+            {{- end }}
+            {{- if $sdkSecret }}
+            - secretRef:
+                name: {{ $sdkSecret | quote }}
+            {{- end }}
           {{- end }}
           ports:
             - { name: api, containerPort: {{ $backend.service.apiPort }} }
@@ -131,8 +151,11 @@ spec:
           readinessProbe: { httpGet: { path: /readyz, port: management, scheme: {{ ternary "HTTPS" "HTTP" $backend.certs.enabled }} }, periodSeconds: 5, timeoutSeconds: 2 }
           resources:
             {{- toYaml $backend.resources | nindent 12 }}
-          {{- if or $runtimeConfig (eq $provider "gcp") (eq $provider "aws") }}
+          {{- if or $runtimeConfig (eq $provider "gcp") (eq $provider "aws") (and $scopeEnabled $scope.caSecretName) }}
           volumeMounts:
+            {{- if and $scopeEnabled $scope.caSecretName }}
+            - { name: authguard-scope-ca, mountPath: /run/agentvault/authguard, readOnly: true }
+            {{- end }}
             {{- if $runtimeConfig }}
             - { name: config, mountPath: /etc/agentvault, readOnly: true }
             {{- end }}
@@ -145,8 +168,14 @@ spec:
         {{- with $backend.extraContainers }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- if or $runtimeConfig $backend.resourceImport.enabled (eq $provider "gcp") (eq $provider "aws") $backend.extraVolumes }}
+      {{- if or $runtimeConfig $backend.resourceImport.enabled (eq $provider "gcp") (eq $provider "aws") $backend.extraVolumes (and $scopeEnabled $scope.caSecretName) }}
       volumes:
+        {{- if and $scopeEnabled $scope.caSecretName }}
+        - name: authguard-scope-ca
+          secret:
+            secretName: {{ $scope.caSecretName | quote }}
+            items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
         {{- if $runtimeConfig }}
         - name: config
           configMap: { name: {{ include "agentvault.fullname" . }}-config }

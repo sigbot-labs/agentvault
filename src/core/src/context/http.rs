@@ -139,14 +139,19 @@ impl ApiMiddlewareState {
             .get::<MatchedPath>()
             .map_or_else(|| request.uri().path().to_owned(), |path| path.as_str().to_owned());
         let method = request.method().as_str().to_owned();
-        let principal = match state.principal_context.resolve_request(request.headers()).await {
-            Ok(Some(principal)) => principal,
-            Ok(None) | Err(PrincipalResolutionError::Invalid) => {
+        let resolution = tokio::time::timeout(
+            state.timeout,
+            state.principal_context.resolve_request(request.headers()),
+        )
+        .await;
+        let principal = match resolution {
+            Ok(Ok(Some(principal))) => principal,
+            Ok(Ok(None) | Err(PrincipalResolutionError::Invalid)) => {
                 let response = ApiError::unauthorized().into_response();
                 state.metrics.record_http(&route, &method, response.status().as_u16());
                 return response;
             }
-            Err(PrincipalResolutionError::Unavailable) => {
+            Ok(Err(PrincipalResolutionError::Unavailable)) | Err(_) => {
                 let response = ApiError::dependency_unavailable().into_response();
                 state.metrics.record_http(&route, &method, response.status().as_u16());
                 return response;

@@ -1,3 +1,4 @@
+import { authguardAccessToken } from '../security/authguard-session'
 import type {
   ApiCapabilities,
   ApprovalDecisionInput,
@@ -59,11 +60,13 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = authguardAccessToken()
   const response = await fetch(`${API_ROOT}${path}`, {
     ...init,
     credentials: 'same-origin',
     headers: {
       accept: 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(init?.body ? { 'content-type': 'application/json' } : {}),
       ...init?.headers,
     },
@@ -217,10 +220,11 @@ export const managementApi = {
   },
 
   async health(signal?: AbortSignal) {
+    const token = authguardAccessToken()
     const probe = async (path: 'healthz' | 'readyz') => {
       const response = await fetch(`${MANAGEMENT_ROOT}/${path}`, {
         credentials: 'same-origin',
-        headers: { accept: 'text/plain' },
+        headers: { accept: 'text/plain', ...(token ? { authorization: `Bearer ${token}` } : {}) },
         signal,
       })
       return { ok: response.ok, status: response.status, message: (await response.text()).slice(0, 80) }

@@ -8,10 +8,10 @@ import { RuntimePage } from './pages/RuntimePage'
 import { ScenariosPage } from './pages/ScenariosPage'
 import { TransactionsPage } from './pages/TransactionsPage'
 import { WalletsPage } from './pages/WalletsPage'
-import { AuthguardProvider, AuthguardProfilePage, useAuthguard } from './security/authguard'
+import { AuthguardProvider, useAuthguard } from './security/authguard'
 
-export function App() {
-  return <AuthguardProvider><DashboardRoutes /></AuthguardProvider>
+export function App({ authguardEnabled = false }: { authguardEnabled?: boolean }) {
+  return <AuthguardProvider enabled={authguardEnabled}><DashboardRoutes /></AuthguardProvider>
 }
 
 function DashboardRoutes() {
@@ -27,7 +27,6 @@ function DashboardRoutes() {
       <Route path="scenarios" element={<ScenariosPage />} />
       <Route path="wallets" element={<WalletsPage />} />
       <Route path="runtime" element={<RuntimePage />} />
-      <Route path="profile" element={<AuthguardProfilePage />} />
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes>

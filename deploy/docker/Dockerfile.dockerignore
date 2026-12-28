@@ -1,6 +1,5 @@
-# This file applies only to deploy/docker/Dockerfile. Server builds retain the
-# shared Proto contracts but do not send independently built SDKs or the Web
-# application to the Docker daemon.
+# This file applies only to deploy/docker/Dockerfile. The server build context
+# excludes independently built SDKs and the Web application.
 .git
 target
 web

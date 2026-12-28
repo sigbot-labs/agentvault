@@ -9,6 +9,7 @@ declare module 'authguard/AccessManagement' {
   }
   export type authguard_remote_props = authguard_ui_props & {
     authguard_api_token?: string
+    authguard_access_token?: string
     authguard_on_return: () => void
     authguard_modules?: readonly authguard_module_id[]
   }

@@ -10,9 +10,17 @@ services:
     env_file: ["${HELPER_INTERNAL_TLS_DIR:-./certs}/agentvault.env"]
     environment:
       AGENTVAULT__SERVER__TLS__ENABLED: "true"
+      AGENTVAULT__SERVER__AUTHGUARD__ENABLED: "true"
+      AUTHGUARD_GRPC_TARGET: https://authguard-authz:8081
+      AUTHGUARD_GRPC_TLS: "true"
+      AUTHGUARD_GRPC_TLS_CA_FILE: /run/agentvault/authguard/ca.crt
+    volumes:
+      - "${HELPER_INTERNAL_TLS_DIR:-./certs}/ca.crt:/run/agentvault/authguard/ca.crt:ro"
   agentvault-web:
     extends: { file: components.yaml, service: agentvault-web }
-    environment: { AGENTVAULT_WEB_TLS_ENABLED: "true" }
+    environment:
+      AGENTVAULT_WEB_TLS_ENABLED: "true"
+      AGENTVAULT_WEB_AUTHGUARD_ENABLED: "true"
     volumes:
       - "${HELPER_INTERNAL_TLS_DIR:-./certs}/agentvault-web.crt:/run/agentvault/tls/tls.crt:ro"
       - "${HELPER_INTERNAL_TLS_DIR:-./certs}/agentvault-web.key:/run/agentvault/tls/tls.key:ro"
@@ -33,7 +41,19 @@ services:
 
   authguard-redis:
     image: redis:7.2-alpine
-    command: [redis-server, --save, "", --appendonly, "no", --requirepass, "${AUTHGUARD__CACHE__REDIS__PASSWORD:?set AuthGuard Redis password in .env}"]
+    entrypoint: [/bin/sh, /etc/redis/setup-cluster.sh]
+    environment:
+      REDIS_PASSWORD: ${AUTHGUARD__CACHE__REDIS__PASSWORD:?set AuthGuard Redis password in .env}
+    volumes:
+      - "./bootstrap/setup-authguard-redis.sh:/etc/redis/setup-cluster.sh:ro"
+      - "${HELPER_INTERNAL_TLS_DIR:-./certs}/authguard-redis.crt:/etc/redis/tls/tls.crt:ro"
+      - "${HELPER_INTERNAL_TLS_DIR:-./certs}/authguard-redis.key:/etc/redis/tls/tls.key:ro"
+      - "${HELPER_INTERNAL_TLS_DIR:-./certs}/ca.crt:/etc/redis/tls/ca.crt:ro"
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli --tls --cacert /etc/redis/tls/ca.crt -h authguard-redis cluster info | grep -q cluster_state:ok']
+      interval: 5s
+      timeout: 3s
+      retries: 30
     restart: unless-stopped
 
   authguard-authn:
@@ -41,6 +61,7 @@ services:
     command: [--config, /etc/authguard/authguard.yaml, authn]
     env_file: ["${HELPER_INTERNAL_AUTHN_ENV_FILE:-./bootstrap/authguard-authn.env}", "${HELPER_INTERNAL_TLS_DIR:-./certs}/authn.env"]
     environment:
+      SSL_CERT_FILE: /etc/authguard/trust/ca.crt
       AG_STORAGE_POSTGRES_PASSWORD: ${AUTHGUARD__STORAGE__POSTGRES__PASSWORD}
       AG_CACHE_REDIS_PASSWORD: ${AUTHGUARD__CACHE__REDIS__PASSWORD}
       AUTHGUARD__AUTHN__STANDALONE__PASSWORD__ENABLED: ${AUTHGUARD__AUTHN__STANDALONE__PASSWORD__ENABLED}
@@ -48,10 +69,12 @@ services:
       AUTHGUARD__AUTHN__STANDALONE__WEBAUTHN__ENABLED: ${AUTHGUARD__AUTHN__STANDALONE__WEBAUTHN__ENABLED}
       AUTHGUARD__AUTHN__STANDALONE__WEBAUTHN__RP_ID: ${AUTHGUARD__AUTHN__STANDALONE__WEBAUTHN__RP_ID}
       AUTHGUARD__AUTHN__STANDALONE__WEBAUTHN__RP_ORIGIN: ${AUTHGUARD__AUTHN__STANDALONE__WEBAUTHN__RP_ORIGIN}
-    volumes: ["./config/authguard.yaml:/etc/authguard/authguard.yaml:ro"]
+    volumes:
+      - "./config/authguard.yaml:/etc/authguard/authguard.yaml:ro"
+      - "${HELPER_INTERNAL_TLS_DIR:-./certs}/ca.crt:/etc/authguard/trust/ca.crt:ro"
     depends_on:
       authguard-postgres: { condition: service_healthy }
-      authguard-redis: { condition: service_started }
+      authguard-redis: { condition: service_healthy }
     expose: [8082]
     restart: unless-stopped
 
@@ -60,12 +83,15 @@ services:
     command: [--config, /etc/authguard/authguard.yaml, authz]
     env_file: ["${HELPER_INTERNAL_AUTHZ_ENV_FILE:-./bootstrap/authguard-authz.env}", "${HELPER_INTERNAL_TLS_DIR:-./certs}/authz.env"]
     environment:
+      SSL_CERT_FILE: /etc/authguard/trust/ca.crt
       AG_STORAGE_POSTGRES_PASSWORD: ${AUTHGUARD__STORAGE__POSTGRES__PASSWORD}
       AG_CACHE_REDIS_PASSWORD: ${AUTHGUARD__CACHE__REDIS__PASSWORD}
-    volumes: ["./config/authguard.yaml:/etc/authguard/authguard.yaml:ro"]
+    volumes:
+      - "./config/authguard.yaml:/etc/authguard/authguard.yaml:ro"
+      - "${HELPER_INTERNAL_TLS_DIR:-./certs}/ca.crt:/etc/authguard/trust/ca.crt:ro"
     depends_on:
       authguard-postgres: { condition: service_healthy }
-      authguard-redis: { condition: service_started }
+      authguard-redis: { condition: service_healthy }
     expose: [8080, 8081, 9090]
     restart: unless-stopped
 

@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -1445,7 +1446,6 @@ class E2ES00InfrastructureVerifier:
                     "E2E_AGENTVAULT_APPROVAL_KEY",
                     "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
                 ),
-                "AUTHGUARD__AUTHZ__SCOPE_DELIVERY__DIRECT_CONTEXT_HMAC_KEY": "agentvault-e2e-authguard-disabled-key",
                 **wallet_values,
             }
             self._apply_secret(
@@ -2400,7 +2400,11 @@ class E2ES00InfrastructureVerifier:
         return json.dumps(output, sort_keys=True)
 
     @staticmethod
-    def configure(context: VerificationContext, changes: dict):
+    def configure(
+        context: VerificationContext,
+        changes: dict,
+        environment: Mapping[str, str] | None = None,
+    ):
         runtime = E2ES00InfrastructureVerifier.session(context)
         config = yaml.safe_load(
             yaml.safe_load(AGENTVAULT_VALUES.read_text())["agentvault"][
@@ -2419,39 +2423,39 @@ class E2ES00InfrastructureVerifier:
             runtime.agentvault_config.write_text(
                 yaml.safe_dump(config, sort_keys=False)
             )
-            runtime._full(
-                context.payer_language, context.payee_language, "restart", "agentvault"
-            )
+            command = ("restart", "agentvault")
+            if environment is not None:
+                runtime.environment.update(environment)
+                command = ("up", "-d", "--no-deps", "--force-recreate", "agentvault")
+            runtime._full(context.payer_language, context.payee_language, *command)
         else:
             session = context.state.pop("session", None)
             if session:
                 session.close()
             context.state["forwarding"] = False
-            overlay = context.report_root / "configuration-overrides.yaml"
-            environment = {
-                "AGENTVAULT__SERVER__AUTHGUARD__ENABLED": str(
-                    config["server"]["authguard"]["enabled"]
-                ).lower()
+            overrides = {
+                "agentvault": {
+                    "agentvault-config": yaml.safe_dump(config),
+                    "backend": {"env": {
+                        "AGENTVAULT__SERVER__AUTHGUARD__ENABLED": str(
+                            config["server"]["authguard"]["enabled"]
+                        ).lower(),
+                        **(environment or {}),
+                    }},
+                }
             }
-            overlay.write_text(
-                yaml.safe_dump(
-                    {
-                        "agentvault": {
-                            "agentvault-config": yaml.safe_dump(config),
-                            "backend": {"env": environment},
-                        }
-                    }
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as overlay:
+                yaml.safe_dump(overrides, overlay)
+                overlay.flush()
+                runtime._helm_install(
+                    "agentvault",
+                    AGENTVAULT_CHART,
+                    AGENTVAULT_NAMESPACE,
+                    values=(AGENTVAULT_VALUES, Path(overlay.name)),
+                    set_strings=runtime._image_values(
+                        "agentvault", "agentvault.backend.image"
+                    ),
                 )
-            )
-            runtime._helm_install(
-                "agentvault",
-                AGENTVAULT_CHART,
-                AGENTVAULT_NAMESPACE,
-                values=(AGENTVAULT_VALUES, overlay),
-                set_strings=runtime._image_values(
-                    "agentvault", "agentvault.backend.image"
-                ),
-            )
             E2ES00InfrastructureVerifier.session(context)
         runtime._wait_http(runtime._url("E2E_AGENTVAULT_MGMT_PORT", "/readyz"), 60)
         return runtime

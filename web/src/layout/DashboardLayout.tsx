@@ -3,7 +3,8 @@ import {
   Landmark, Network, PanelLeftClose, Scale, ShieldCheck, Users, WalletCards,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { AuthguardAccess, AuthguardProfile, AuthguardProfilePage, useAuthguard } from '../security/authguard'
+import { AuthguardAccess, AuthguardProfile, AuthguardProfilePage, AuthguardSignIn, useAuthguard } from '../security/authguard'
+import { authguardAccessToken, usesSharedAuthguardSession } from '../security/authguard-session'
 
 const transactionLinks = [
   { to: '/payer', label: 'Payer transactions', icon: ArrowUpRight },
@@ -25,6 +26,7 @@ const operationsLinks = [
 export function DashboardLayout() {
   const workspace = useAuthguard()
   const access = workspace.access
+  const sharedSignIn = workspace.enabled && usesSharedAuthguardSession() && !authguardAccessToken()
   return <div className={`app-shell${access || workspace.profile ? ' access-management' : ''}`} data-agentvault-theme={workspace.effectiveTheme}>
     {!access && !workspace.profile && <aside className="sidebar">
       <NavLink to="/" className="brand" aria-label="AgentVault overview">
@@ -39,14 +41,17 @@ export function DashboardLayout() {
         {governanceLinks.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}><Icon />{label}</NavLink>)}
         <p>PLATFORM</p>
         {operationsLinks.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}><Icon />{label}</NavLink>)}
-        <NavLink to="/access-management" state={{ backgroundLocation: workspace.location }}><ShieldCheck />{workspace.locale.startsWith('zh_') ? '访问管理' : 'Access Management'}</NavLink>
+        {workspace.enabled && <NavLink to="/access-management" state={{ backgroundLocation: workspace.location }}><ShieldCheck />{workspace.locale.startsWith('zh_') ? '访问管理' : 'Access Management'}</NavLink>}
       </nav>
-      <div className="trust-card"><Boxes /><b>Trust boundary</b><p>Identity is established upstream by AuthGuard + Envoy, or explicitly disabled by deployment policy.</p></div>
+      {workspace.enabled && <div className="trust-card"><Boxes /><b>Trust boundary</b><p>Identity is established upstream by AuthGuard + Envoy.</p></div>}
     </aside>}
     <main>
       <header className="topbar">
         <div className="context"><PanelLeftClose /><span>Enterprise machine-payment middleware</span></div>
-        <div className="topbar-actions"><div className="auth-mode"><i /> same-origin identity</div><AuthguardProfile /></div>
+        {workspace.enabled && <div className="topbar-actions">
+          {sharedSignIn && <AuthguardSignIn />}
+          <AuthguardProfile />
+        </div>}
       </header>
       <div className="page" hidden={access || workspace.profile}><Outlet /></div>
       {access && <div className="page access-page"><AuthguardAccess /></div>}

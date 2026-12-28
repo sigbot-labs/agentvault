@@ -25,48 +25,46 @@ names, selectors, ports, routes, security context, checksums or conditions.
 `bootstrap/` remains outside templates because runtime Secrets must exist before
 the chart is installed; Helm never generates payment keys or stores their values.
 
-AuthGuard **4.0.1** is pinned as the unmodified `authguard-charts` dependency,
-aliased to `authguard-middleware`. Its `enabled` flag defaults to `false` and
-controls ownership by a separate, explicit middleware release. Normal AgentVault
-upgrades cannot upgrade or delete that release. The Gateway authenticates and
-authorizes HTTP requests, then delivers a signed `x-authguard-context` or a
-short-lived `x-authguard-scope-token` to the AgentVault workload adapter. The
-`AGENTVAULT__SERVER__AUTHGUARD__DIRECT_CONTEXT_HMAC_KEY` value in the
-AgentVault secret must be identical to
-`AG_AUTHZ_SCOPE_HMAC_KEY` in the separate AuthZ role's `env` Secret payload.
-AuthN retains the existing `authguard-secrets` name; AuthZ uses
-`authguard-authz-secrets`. Canonical/MFA private credentials belong only to AuthN.
+## AuthGuard 6.2.0
 
-Direct contexts are verified locally. Token-backed contexts are resolved over
-AuthGuard's internal scope gRPC service; the workload pod carries the
-`authguard.io/scope-client=true` label required by the dependency NetworkPolicy.
-`authguard-middleware.integration.enabled` controls the application's upstream
-identity boundary independently from dependency installation; it defaults to
-`true`. Set `authguard-middleware.integration.serviceName` to the AuthGuard
-Service name, or its namespace-qualified DNS name for a separate namespace.
-The native scope resolver uses that Service's scope gRPC port.
+The chart pins the official OCI release through the local `authguard` wrapper.
+The OCI digest is `sha256:ae024157f2d83e2f118c055cea06d8631ad072d1989e11d9fcea06d28758d5aa`.
 
-Public business routes are opt-in. Configure the backend/frontend `route.enabled`,
-`route.hostnames`, `route.gatewayName` and optional `route.gatewayNamespace`.
-The API route carries the protected-route label. A cross-namespace Gateway also
-renders a narrowly targeted ReferenceGrant; configure the middleware policy's
-namespace selector and ensure its controller watches the application namespace.
-Applications and HTTPS return URIs belong under
-`authguard-middleware.authguard.applications`. Production defaults do not
-invent public domains. Web and `/auth/*` must use the same Gateway origin.
+| Mode | `authguard.server.enabled` | `authguard.integration.enabled` |
+| --- | --- | --- |
+| Standalone (default) | false | false |
+| Bundled IAM | true | true |
+| Shared IAM | false | true |
 
-For the middleware-owned HTTPS Gateway, configure
-`authguard-middleware.envoy_gateway.ext_authz.gateway.tls.port` and its owning
-`gateway.certs` settings. Select the shared platform issuer once through
-`global.pki.issuerRef`; keep `certmanager.enabled=false` when the platform owns
-the controller. Enable the business backend/frontend `certs.enabled` and bind
-their `route.sectionName: https`. Their own Certificates and BackendTLSPolicies
-verify Service DNS SANs and issuing CAs, including private management HTTPS and
-opaque scope gRPC. No application mTLS is required. Certs stay opt-in for normal
-private AgentVault releases. Re-signing stays disabled with the selected HMAC adapter.
+Register application ID `agentvault` with its HTTPS business hosts and return URIs
+under `authguard.server.authguard.backend-apps` in bundled mode. Enable
+`authn.resign` and `authz.policy` in the AuthGuard runtime or obtain the same
+contract from the shared IAM operator. Publish route policies with
+`PUT /api/v1/policy` and assign principal RoleBindings. Policy URNs use
+`urn:iam:<partition>:agentvault:<resource_type>:<router_relative_path>`.
+AgentVault enforces payment-domain Client and Scenario ownership.
 
-AgentVault itself owns only payment-domain checks: Client/Scenario ownership,
-Policy, approval, balance, signing, settlement, and Ledger invariants.
+Supply the following SDK variables in the AgentVault workload Secret, or name
+a dedicated Secret with `authguard.integration.credentialsSecretName`.
+
+- `AUTHGUARD__SDK__AUTHZ__TOKEN_PUBLIC_KEY_BASE64` carries the Base64-encoded PEM
+  public key paired with the AuthZ re-signing key.
+- `AUTHGUARD__AUTHZ__SCOPE_DELIVERY__DIRECT_CONTEXT_HMAC_KEY` matches the AuthZ
+  role payload's `AG_AUTHZ_SCOPE_HMAC_KEY`.
+
+The AuthN role owns canonical signing and MFA private credentials. The separate
+AuthZ role owns the scope HMAC, API key and Gateway re-signing private key.
+For opaque scopes, set `authguard.integration.scope.target` to the AuthZ scope
+Service DNS name and port. The chart enables verified gRPC TLS and accepts an
+optional `scope.caSecretName` with a `ca.crt` key for a private CA.
+
+Enable the business backend/frontend routes and certificates, set
+`route.sectionName=https`, and configure their Gateway and hostnames.
+The API HTTPRoute carries `authguard.io/protected=true`. For cross-namespace
+selection, configure the SecurityPolicy namespace selector and Gateway listener
+permissions. The chart grants the policy access to this API HTTPRoute. Configure
+`global.pki.issuerRef` for shared issuance and enable the bundled Envoy Gateway
+controller only where the platform delegates ownership to this release.
 
 `agentvault.payer` and `agentvault.payee` in the native runtime configuration
 are independent modes. A
@@ -83,8 +81,8 @@ The values file separates these ownership boundaries:
 - `agentvault.backend`, `agentvault.frontend`, and
   `agentvault.agentvault-config`: backend Kubernetes resources, frontend
   Kubernetes resources, and an optional native `agentvault.yaml` override.
-- `authguard-middleware`: the unmodified AuthGuard dependency values contract,
-  plus the application's `integration` settings; middleware ownership is opt-in.
+- `authguard.server` configures the vendored AuthGuard chart.
+- `authguard.integration` configures AgentVault's SDK and dashboard.
 - `postgres`, `redis`, `jaeger`: default-on dependencies sourced from unmodified
   official archives in `deploy/helm/agentvault/charts/`. PostgreSQL uses the
   `postgres` dependency alias. MarketPulse reuses the same archives with E2E overrides.
@@ -110,7 +108,7 @@ rollout; overlap CA trust during issuer rotation.
 helm upgrade --install agentvault-authguard deploy/helm/agentvault \
   --namespace "$AGENTVAULT_NAMESPACE" \
   --values "$AGENTVAULT_VALUES_FILE" \
-  --set authguard-middleware.enabled=true \
+  --set authguard.server.enabled=true \
   --set agentvault.backend.enabled=false \
   --set agentvault.frontend.enabled=false \
   --set postgres.enabled=false --set redis.enabled=false --set jaeger.enabled=false \
@@ -119,18 +117,25 @@ helm upgrade --install agentvault-authguard deploy/helm/agentvault \
 helm upgrade --install agentvault deploy/helm/agentvault \
   --namespace "$AGENTVAULT_NAMESPACE" \
   --values "$AGENTVAULT_VALUES_FILE" \
-  --set authguard-middleware.enabled=false \
+  --set authguard.server.enabled=false \
+  --set authguard.integration.enabled=true \
   --set agentvault.backend.enabled=true --set agentvault.frontend.enabled=true \
   --atomic --wait
 ```
 
-Enable `authguard-middleware.envoy_gateway.enabled` only when this middleware
-release owns the controller. The dashboard lazy-loads the official ESM management
-remote at `/auth/assets/authguard-remoteEntry.js`; `/auth/management/api/*` belongs
-to AuthGuard, while `/api/v1/*` remains AgentVault's API. Management credentials
-are supplied by the operator and kept only in memory. Hosted Login owns OIDC
-Authorization Code + PKCE and the HttpOnly browser cookie. Workloads use the
-AuthGuard SDK's `AUTHGUARD__SDK__AUTHN__*` configuration and `private_key_jwt`.
+The dashboard loads AuthGuard's ESM remote from
+`/auth/assets/authguard-remoteEntry.js` on the business Gateway. Route its assets,
+embedded AuthN endpoints and `/auth/management/api/*` through verified TLS to
+AuthGuard. Keep AgentVault's business routes on the same Gateway. Management
+credentials stay in memory.
+
+For a separate shared IAM origin, set `authguard.integration.issuer` to the
+operator-approved HTTPS issuer and `authguard.integration.oidcClientId` to
+the registered public client. Register `https://<business-host>/oidc/callback`
+with Authorization Code, S256 PKCE and scopes `openid profile api`. The
+dashboard uses the canonical bearer token in memory. Same-origin Hosted Login
+uses AuthGuard's first-party HttpOnly cookie. Workloads use their own
+`AUTHGUARD__SDK__AUTHN__*` settings and `private_key_jwt`.
 
 The local `authguard` scenario exercises real TLS Gateway login, JWT/PDP denial,
 the native SDK and the federated UI with `agentvault.test`. Its application,
@@ -237,7 +242,7 @@ To intentionally deploy without HTTP identity enforcement:
 
 ```bash
 helm upgrade --install agentvault deploy/helm/agentvault \
-  --set authguard-middleware.integration.enabled=false \
+  --set authguard.integration.enabled=false \
   --set agentvault.backend.route.enabled=false \
   --set agentvault.frontend.route.enabled=false \
   --set agentvault.backend.service.type=LoadBalancer
@@ -261,10 +266,10 @@ keys; each role's reconciliation worker leases only its own payment direction.
 Middleware archives are vendored directly into `deploy/helm/agentvault/charts/`:
 PostgreSQL 15.5.38 (PostgreSQL 16), Redis 23.1.3 (Redis 8.2.1), and the official
 Jaeger project chart 4.20.0 (Jaeger 2.23.0). `Chart.yaml` pins their upstream
-repositories and `Chart.lock` pins resolution. The AuthGuard OCI archive remains
-an independent dependency. There are no sibling middleware charts or symlinked
-chart directories. Pass the upstream values contracts through the corresponding
-subtrees; Redis runs standalone and Jaeger uses a bounded in-memory trace store.
+repositories and `Chart.lock` pins resolution. The sibling `authguard-server`
+wrapper vendors the AuthGuard OCI archive. Pass the upstream values through
+the corresponding subtrees. Redis runs standalone and Jaeger uses a bounded
+in-memory trace store.
 
 Bootstrap `agentvault-secrets` before installation. PostgreSQL uses
 `POSTGRES_PASSWORD` for its admin/user secret keys; Redis uses `REDIS_PASSWORD`.

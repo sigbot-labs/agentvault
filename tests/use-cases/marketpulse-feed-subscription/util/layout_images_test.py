@@ -55,7 +55,7 @@ class LayoutImagesTest(unittest.TestCase):
 
     def test_explicit_middleware_release_can_exclude_all_business_workloads(self):
         objects = self._production_objects(
-            "authguard-middleware.enabled=true",
+            "authguard.server.enabled=true",
             "agentvault.backend.enabled=false",
             "agentvault.frontend.enabled=false",
             "postgres.enabled=false",
@@ -70,6 +70,7 @@ class LayoutImagesTest(unittest.TestCase):
         self.assertIn("agentvault-authguard", workloads)
         self.assertIn("agentvault-authguard-authn", workloads)
         self.assertIn("agentvault-authguard-web", workloads)
+        self.assertFalse(any("cert-manager" in name for name in workloads))
         self.assertNotIn("review-agentvault", workloads)
         self.assertNotIn("review-agentvault-web", workloads)
         self.assertFalse(
@@ -83,6 +84,7 @@ class LayoutImagesTest(unittest.TestCase):
         self,
     ):
         objects = self._production_objects(
+            "authguard.integration.enabled=true",
             "agentvault.backend.route.enabled=true",
             "agentvault.backend.route.gatewayNamespace=identity-system",
             "agentvault.frontend.route.enabled=true",
@@ -290,7 +292,7 @@ class LayoutImagesTest(unittest.TestCase):
             "--namespace",
             "review",
             "--set",
-            "authguard-middleware.integration.enabled=false",
+            "authguard.integration.enabled=false",
         ]
         objects = list(yaml.safe_load_all(subprocess.check_output(command, text=True)))
         workloads = {

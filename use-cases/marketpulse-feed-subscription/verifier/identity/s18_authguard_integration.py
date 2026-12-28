@@ -75,13 +75,13 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
             case.middleware()
             case.gateway(stack)
             case.identities()
-            case.entitlement()
+            case.policies()
             case.business()
             case.protocol()
             case.browser(stack)
         evidence = {
             "origin": case.origin,
-            "authguard_version": "4.0.1",
+            "authguard_version": case.VERSION,
             "middleware_revision": case.revision,
             "checks": case.checks,
             "screenshots": [
@@ -99,7 +99,7 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
         )
         return "\n".join(
             [
-                "Real AuthGuard 4.0.1, PostgreSQL, Redis, Envoy Gateway and production React remote passed.",
+                f"Real AuthGuard {case.VERSION}, PostgreSQL, Redis, Envoy Gateway and production React remote passed.",
                 *[f"- {item}" for item in case.checks],
                 f"Evidence: {path.relative_to(context.report_root)}",
                 f"Screenshot gallery: {gallery.relative_to(context.report_root)}",
@@ -108,7 +108,12 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
 
     def identities(self) -> None:
         metadata = self._request("GET", "/.well-known/authn.json")
-        assert metadata["version"] == "2" and metadata["bizApp"]["id"] == "agentvault"
+        assert metadata["version"] == "3" and metadata["bizApp"]["id"] == "agentvault"
+        discovery = self._request("GET", "/.well-known/openid-configuration")
+        assert discovery["issuer"] == self.origin
+        assert discovery["token_endpoint"] == self.origin + "/auth/oidc/token"
+        assert "S256" in discovery["code_challenge_methods_supported"]
+        assert "private_key_jwt" in discovery["token_endpoint_auth_methods_supported"]
         keys = self._request("GET", "/auth/oidc/jwks")
         invitation = self._request(
             "POST",
@@ -178,126 +183,51 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
                 "component": "integration",
             },
         }
-        child = self.values["authguard-middleware"]["authguard"]
+        child = self.values["authguard"]["server"]["authguard"]
         child.setdefault("authn", {}).setdefault("canonical_jwt", {})["local_jwks"] = {
             "inline": json.dumps(keys)
         }
         self._install()
-        self.resource = (
-            "urn:iam:e2e:agentvault:global:agentvault-e2e:workspace/default/client/list"
-        )
-        self._create(
-            "actions",
-            {
-                "identifier": "agentvault.clients.read",
-                "route_matchers": [
-                    {
-                        "id": "agentvault-clients",
-                        "methods": ["GET"],
-                        "hosts": [self.HOST],
-                        "path": "/api/v1/admin/clients",
-                        "resource_urn": self.resource,
-                        "parent_urns": [],
-                    }
-                ],
-            },
-        )
-        role = self._create(
-            "roles",
-            {
-                "name": "AgentVault client reader",
-                "action_ids": ["agentvault.clients.read"],
-            },
-        )
-        for principal in (self.user, self.worker):
-            self._create(
-                "role-bindings",
-                {
-                    "principal_id": principal,
-                    "role_id": role["id"],
-                    "effect": "ALLOW",
-                    "resource_urn": self.resource,
-                    "conditions": {},
-                },
-            )
-        scenarios = "urn:iam:e2e:agentvault:global:agentvault-e2e:workspace/default/scenario/list"
-        self._create(
-            "actions",
-            {
-                "identifier": "agentvault.scenarios.read",
-                "route_matchers": [
-                    {
-                        "id": "agentvault-scenarios",
-                        "methods": ["GET"],
-                        "hosts": [self.HOST],
-                        "path": "/api/v1/admin/scenarios",
-                        "resource_urn": scenarios,
-                        "parent_urns": [],
-                    }
-                ],
-            },
-        )
-        reader = self._create(
-            "roles",
-            {
-                "name": "AgentVault scenario reader",
-                "action_ids": ["agentvault.scenarios.read"],
-            },
-        )
-        self._create(
-            "role-bindings",
-            {
-                "principal_id": self.user,
-                "role_id": reader["id"],
-                "effect": "ALLOW",
-                "resource_urn": scenarios,
-                "conditions": {},
-            },
-        )
         self.revision = json.loads(
             self.runtime._helm(
                 "status", self.RELEASE, "-n", self.NAMESPACE, "-o", "json"
             )
         )["version"]
 
-    def entitlement(self) -> None:
-        approver = self._entitlement_approver()
-        self.enable_entitlement(approver)
-        catalog = self.runtime._kubectl(
-            "get",
-            "configmap",
-            f"{self.RELEASE}-entitlement",
-            "-n",
-            self.NAMESPACE,
-            "-o",
-            "jsonpath={.data.entitlement\\.yaml}",
-        )
-        assert "service: agentvault" in catalog
-        assert "urn:iam:e2e:global:agentvault:agentvault-e2e:client/*" in catalog
-        deployment = json.loads(
-            self.runtime._kubectl(
-                "get",
-                "deployment",
-                f"{self.RELEASE}",
-                "-n",
-                self.NAMESPACE,
-                "-o",
-                "json",
+    def policies(self) -> None:
+        catalog = yaml.safe_load(self.POLICY.read_text())
+        self.policy_request("PUT", "policy", catalog)
+        published = {
+            record["scope"]: record
+            for record in self.policy_request("GET", "policy?published=true")["policies"]
+        }
+        for definition in catalog["data"]["policies"]:
+            policy = published[definition["scope"]]
+            assert policy["urn"] == definition["urn"]
+            role = self.policy_request(
+                "POST",
+                "roles",
+                {"name": definition["scope"], "policy_ids": [policy["id"]]},
+                status=201,
             )
+            principals = (
+                (self.user, self.worker)
+                if definition["scope"] == "agentvault.clients.read"
+                else (self.user,)
+            )
+            for principal in principals:
+                self.policy_request(
+                    "POST",
+                    "role-bindings",
+                    {"principal_id": principal, "role_id": role["id"]},
+                    status=201,
+                )
+        approver = self.policy_request(
+            "POST", "policy/approvers", {"principal_id": self.user}, status=201
         )
-        container = deployment["spec"]["template"]["spec"]["containers"][0]
-        assert any(
-            mount.get("mountPath") == "/etc/authz/entitlement.yaml"
-            and mount.get("subPath") == "entitlement.yaml"
-            for mount in container["volumeMounts"]
-        )
-        assert any(
-            env["name"] == "AUTHGUARD__AUTHZ__ENTITLEMENT__DEFINITIONS_FILE"
-            and env["value"] == "/etc/authz/entitlement.yaml"
-            for env in container["env"]
-        )
+        assert approver["principal_id"] == self.user
         self.checks.append(
-            "Resource entitlement enabled with AgentVault L1 catalog and bootstrap approver"
+            "Published AgentVault policies, user/workload RoleBindings and policy approver"
         )
 
     def protocol(self) -> None:
@@ -371,9 +301,13 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
         assert (
             client.get_access_token() == token
         ), "Native SDK token cache did not reuse the token"
-        self._request(
+        clients = self._request(
             "GET", "/api/v1/admin/clients", headers={"Authorization": "Bearer " + token}
         )
+        assert {item["id"]: item["auth_principal"] for item in clients["items"]} == {
+            "client-authguard-user": self.user,
+            "client-authguard-worker": self.worker,
+        }
         self._request(
             "GET",
             "/api/v1/admin/wallets",
@@ -410,12 +344,14 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
         page.wait_for_function(
             "new URLSearchParams(location.search).get('return_to')?.startsWith('/auth/oidc/authorize?interaction_id=')"
         )
+        expect(page.get_by_test_id("login-totp")).to_be_visible()
+        self._screenshot(page, "00-hosted-login")
         page.get_by_test_id("login-id").fill("agentvault-reviewer@example.test")
         page.get_by_test_id("login-password").fill(self.password)
         page.get_by_test_id("login-totp").fill(self.totp.now())
         page.get_by_test_id("login-password-submit").click()
         page.wait_for_url(self.origin + "/clients", timeout=60000)
-        expect(page.get_by_test_id("client-list")).to_be_visible()
+        expect(page.get_by_test_id("client-list")).to_contain_text("AuthGuard user")
         requests.clear()
         page.reload(wait_until="networkidle")
         expect(page.locator(".error-banner")).to_have_count(0)
@@ -464,13 +400,20 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
         page.get_by_test_id("api-token").fill(self.admin_token)
         page.get_by_test_id("api-token-submit").click()
         page.keyboard.press("Escape")
-        for key in ("overview", "policy", "principals", "accountSecurity"):
+        ready_content = {
+            "overview": page.get_by_test_id("authentication-amr"),
+            "policy": page.get_by_text("agentvault.clients.read", exact=True),
+            "principals": page.get_by_test_id("principal-list").get_by_text(
+                "AgentVault local workload", exact=True
+            ),
+            "accountSecurity": page.get_by_test_id("account-security-page").get_by_test_id(
+                "security-totp"
+            ),
+        }
+        for key, content in ready_content.items():
             page.get_by_test_id("authguard-nav-" + key).click()
-            if key == "policy":
-                expect(
-                    page.get_by_text("agentvault.clients.read", exact=True)
-                ).to_be_visible()
-            self._screenshot(page, "02-access-" + key)
+            expect(content).to_be_visible()
+            self._screenshot(page, "02-access-" + key, full_page=key != "policy")
             page.get_by_test_id("authguard-return").click()
             page.wait_for_url(self.origin + "/clients")
             page.get_by_role("link", name="Access Management", exact=True).click()
@@ -488,6 +431,7 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
         ).to_have_attribute("data-authguard-theme", "dark")
         page.keyboard.press("Escape")
         page.set_viewport_size({"width": 390, "height": 844})
+        expect(ready_content["overview"]).to_contain_text("otp")
         self._screenshot(page, "03-access-mobile")
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
@@ -501,6 +445,14 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
         page.get_by_role("button", name="Profile preferences").click()
         page.get_by_test_id("authguard-menu-access-management").click()
         expect(page.get_by_test_id("authguard-nav-policy")).to_be_visible()
+        page.get_by_test_id("authguard-return").click()
+        page.get_by_role("button", name="Profile preferences").click()
+        page.get_by_test_id("authguard-menu-profile").click()
+        expect(page.get_by_test_id("profile-page").get_by_role(
+            "heading", name="AgentVault local reviewer"
+        )).to_be_visible()
+        expect(page.get_by_test_id("profile-approvals")).to_be_visible()
+        self._screenshot(page, "04-employee-profile")
         page.evaluate("localStorage.setItem('agentvault.theme', 'system')")
         page.goto(self.origin + "/access-management/policy")
         expect(page.get_by_test_id("authguard-nav-policy")).to_be_visible()
@@ -549,7 +501,7 @@ class E2ES18AuthguardIntegrationVerifier(E2EAuthguardDeployment):
             "Real browser PKCE login/logout, both federation entries, pages, return and mobile layout passed"
         )
 
-    def _screenshot(self, page, name: str) -> None:
+    def _screenshot(self, page, name: str, *, full_page: bool = True) -> None:
         path = self.reports / (name + ".png")
-        page.screenshot(path=str(path), full_page=True, animations="disabled")
+        page.screenshot(path=str(path), full_page=full_page, animations="disabled")
         self.screenshots.append(path)

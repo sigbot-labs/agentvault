@@ -1,0 +1,14 @@
+schemaVersion: v1
+kind: Policy
+policyVersion: v1
+metadata:
+  name: agentvault-e2e-policy-v1
+  description: Read access for the AgentVault Gateway verifier.
+data:
+  policies:
+    - scope: agentvault.clients.read
+      urn: urn:iam:e2e:agentvault:client:api/v1/admin/clients
+      method: GET
+    - scope: agentvault.scenarios.read
+      urn: urn:iam:e2e:agentvault:scenario:api/v1/admin/scenarios
+      method: GET

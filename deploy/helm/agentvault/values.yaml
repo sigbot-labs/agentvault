@@ -82,7 +82,6 @@ agentvault:
       AGENTVAULT__SERVER__PORT: "{{ .Values.agentvault.backend.service.apiPort }}"
       AGENTVAULT__SERVER__TLS__ENABLED: '{{ .Values.agentvault.backend.certs.enabled }}'
       AGENTVAULT__SERVER__AUTHGUARD__ENABLED: '{{ include "agentvault.authguardEnabled" . }}'
-      AGENTVAULT__SERVER__AUTHGUARD__SCOPE_RESOLVER__TARGET: '{{ if .Values.agentvault.backend.certs.enabled }}https{{ else }}http{{ end }}://{{ index .Values "authguard-middleware" "integration" "serviceName" }}:8081'
       AGENTVAULT__MGMT__HOST: "0.0.0.0"
       AGENTVAULT__MGMT__PORT: "{{ .Values.agentvault.backend.service.managementPort }}"
       AGENTVAULT__LOGGING__MODE: "JSON"
@@ -213,41 +212,39 @@ jaeger:
     exporters:
       jaeger_storage_exporter: { trace_storage: primary_store }
 
-# Installed only by a separate, explicit middleware release. Normal AgentVault
-# upgrades retain the same upstream identity boundary without owning middleware.
-authguard-middleware:
-  enabled: false
-  nameOverride: authguard-middleware
-  fullnameOverride: agentvault-authguard
+authguard:
   integration:
-    enabled: true
-    serviceName: agentvault-authguard
-  envoy_gateway:
     enabled: false
-    nameOverride: agentvault-envoy-gateway
-    ext_authz:
-      enabled: true
-      gateway:
-        create: true
-        name: agentvault-authguard
-        className: agentvault-authguard
-      authguardRoute: { enabled: false }
-      authnRoute:
+    issuer: ""
+    # Set to the registered public OIDC client ID for a separate IAM origin.
+    oidcClientId: ""
+    # Optional separate Secret holding the official AuthGuard SDK variables.
+    credentialsSecretName: ""
+    scope:
+      target: ""
+      caSecretName: ""
+  server:
+    enabled: false
+    fullnameOverride: agentvault-authguard
+    certmanager:
+      enabled: false
+    envoy_gateway:
+      enabled: false
+      nameOverride: agentvault-envoy-gateway
+      ext_authz:
         enabled: true
-        name: agentvault-authn
-        hostnames: []
-  authguard:
-    applications: {}
-    web:
-      enabled: true
-      route:
-        enabled: true
-        hostnames: []
-    authz: { enabled: true }
-  secrets:
-    provider: kubernetes
-    kubernetes: { authnSecretName: authguard-secrets, authzSecretName: authguard-authz-secrets }
-  postgresql:
-    auth: { existingSecret: authguard-secrets }
-  redis_cluster:
-    existingSecret: authguard-secrets
+        gateway:
+          create: true
+          name: agentvault-authguard
+          className: agentvault-authguard
+        authnRoute:
+          name: agentvault-authn
+    authguard:
+      backend-apps: {}
+    secrets:
+      provider: kubernetes
+      kubernetes: { authnSecretName: authguard-secrets, authzSecretName: authguard-authz-secrets }
+    postgresql:
+      auth: { existingSecret: authguard-secrets }
+    redis_cluster:
+      existingSecret: authguard-secrets

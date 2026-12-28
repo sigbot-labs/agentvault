@@ -130,7 +130,7 @@ class AuthguardDeploymentTest(unittest.TestCase):
                 "--values",
                 str(E2EAuthguardDeployment.VALUES),
                 "--set",
-                "authguard-middleware.enabled=true",
+                "authguard.server.enabled=true",
             ],
             text=True,
             timeout=30,
@@ -182,7 +182,7 @@ class AuthguardDeploymentTest(unittest.TestCase):
                     "--values",
                     str(E2EAuthguardDeployment.VALUES),
                     "--set",
-                    "authguard-middleware.enabled=true",
+                    "authguard.server.enabled=true",
                 ],
                 text=True,
                 timeout=30,
@@ -198,7 +198,7 @@ class AuthguardDeploymentTest(unittest.TestCase):
                 "jwks": {"keys": [jwk]}
             }
             deployment.values = {
-                "authguard-middleware": {"enabled": True, "authguard": {}}
+                "authguard": {"server": {"enabled": True}}
             }
             path = deployment._values_file()
             rendered = subprocess.check_output(

@@ -65,8 +65,6 @@ thiserror = "2.0"
 time = { version = "0.3", features = ["formatting"] }
 tempo-alloy = { version = "=1.11.0", default-features = false }
 tokio = { version = "1.47", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time", "io-util", "fs"] }
-tonic = { version = "0.14", features = ["transport", "tls-aws-lc"] }
-tonic-prost = "0.14"
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-opentelemetry = "0.33"

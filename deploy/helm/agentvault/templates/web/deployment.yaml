@@ -27,10 +27,16 @@ spec:
           imagePullPolicy: {{ $frontend.image.pullPolicy }}
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           ports: [{ name: http, containerPort: 8080 }]
-          {{- if $frontend.certs.enabled }}
+          {{- $iam := .Values.authguard.integration }}
           env:
+            - { name: AGENTVAULT_WEB_AUTHGUARD_ENABLED, value: {{ $iam.enabled | quote }} }
+            {{- if $iam.enabled }}
+            - { name: AGENTVAULT_WEB_AUTHGUARD_ISSUER, value: {{ $iam.issuer | quote }} }
+            - { name: AGENTVAULT_WEB_AUTHGUARD_OIDC_CLIENT_ID, value: {{ $iam.oidcClientId | quote }} }
+            {{- end }}
+            {{- if $frontend.certs.enabled }}
             - { name: AGENTVAULT_WEB_TLS_ENABLED, value: "true" }
-          {{- end }}
+            {{- end }}
           readinessProbe:
             httpGet: { path: /, port: http, scheme: {{ ternary "HTTPS" "HTTP" $frontend.certs.enabled }} }
           livenessProbe:

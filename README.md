@@ -169,19 +169,12 @@ deploy/helm/agentvault/bootstrap/setup-secret-k8s.sh \
   --namespace "$AGENTVAULT_NAMESPACE" --secret-file "$AGENTVAULT_SECRET_FILE"
 ```
 
-AuthGuard 4.0.1 has its own Secret and bootstrap requirements. Install it through
-an explicit middleware release with `authguard-middleware.enabled=true`; normal
-AgentVault releases keep that flag `false`. Configure the real Gateway hosts,
-Applications and matching context HMAC key in the deployment's values and Secret
-sources. See the [Helm chart guide](deploy/helm/agentvault/README.md).
-
-The 4.0.1 integration uses shared certificate issuance, verified backend/gRPC
-TLS and separate AuthN/AuthZ env payloads. Prepare Certificates before workloads;
-normal private service listeners keep their existing opt-in transport choices.
-
-The dashboard embeds AuthGuard Access Management with shared language/theme
-preferences, workspace return and in-memory management credentials. Hosted Login,
-OIDC and management APIs share the business Gateway origin.
+The Helm chart supports standalone operation, bundled AuthGuard **6.2.0**, and
+shared IAM. Set `authguard.integration.enabled=true` to enable Gateway token
+verification and the federated Access Management dashboard. Set
+`authguard.server.enabled=true` when the release should also own the IAM server.
+Configure the application registry, Gateway routes, TLS trust and SDK credentials
+for the selected mode. [Helm chart guide](deploy/helm/agentvault/README.md)
 
 Set `AGENTVAULT_VERSION` to a published version from the Releases page, then install:
 

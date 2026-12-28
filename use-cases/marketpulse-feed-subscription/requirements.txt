@@ -5,4 +5,4 @@ playwright>=1.55,<2
 cryptography>=41
 uuid6==2025.0.1
 pyotp==2.9.0
-authguard-sdk @ git+https://github.com/wl4g/authguard.git@fb8dc234cc1d3feeae94ce96941d1e1649623d61#subdirectory=src/sdk/python
+authguard-sdk @ git+https://github.com/wl4g/authguard.git@5d10a4a97fd90ace4bd940ca8cca246f331a0f25#subdirectory=src/sdk/python

@@ -7,7 +7,6 @@ pub use metrics::MetricsRenderer;
 pub use pprof::runtime_snapshot;
 pub use pprof::RuntimeProfile;
 pub(crate) use telemetry::init_telemetry;
-pub(crate) use telemetry::inject_current_trace_context;
 pub(crate) use telemetry::trace_http_request;
 pub(crate) use telemetry::TelemetryConfig;
 pub use telemetry::TelemetryGuard;
