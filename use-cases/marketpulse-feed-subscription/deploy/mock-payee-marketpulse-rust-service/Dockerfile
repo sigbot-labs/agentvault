@@ -19,7 +19,6 @@ ENTRYPOINT ["/usr/local/bin/mock-payee-marketpulse-rust-service"]
 FROM ${E2E_MARKETPULSE_RUST_BUILD_IMAGE} AS builder
 WORKDIR /build
 COPY src/sdk/rust /build/src/sdk/rust
-COPY src/sdk/proto /build/src/sdk/proto
 COPY use-cases/marketpulse-feed-subscription/deploy/mock-payee-marketpulse-rust-service/source /build/use-cases/marketpulse-feed-subscription/deploy/mock-payee-marketpulse-rust-service/source
 WORKDIR /build/use-cases/marketpulse-feed-subscription/deploy/mock-payee-marketpulse-rust-service/source
 RUN --mount=type=cache,sharing=locked,target=/usr/local/cargo/registry \

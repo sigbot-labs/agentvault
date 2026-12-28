@@ -60,10 +60,10 @@ pub struct PrincipalContext {
 }
 
 impl PrincipalContext {
-    /// Initializes the AuthGuard SDK and binds Gateway tokens to AgentVault.
+    /// Initializes the `AuthGuard` SDK and binds Gateway tokens to `AgentVault`.
     ///
     /// # Errors
-    /// Returns a configuration error if the AuthGuard SDK cannot initialize.
+    /// Returns a configuration error if the `AuthGuard` SDK cannot initialize.
     pub fn from_config(config: &AuthGuardIntegrationConfig) -> Result<Self> {
         let filter = if config.enabled {
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -77,7 +77,7 @@ impl PrincipalContext {
         Ok(Self { filter })
     }
 
-    /// Extracts the principal from a verified AuthGuard access scope.
+    /// Extracts the principal from a verified `AuthGuard` access scope.
     ///
     /// # Errors
     /// Returns an authentication or scope-resolution failure.
